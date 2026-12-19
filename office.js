@@ -12,6 +12,82 @@ const theme='<a:theme xmlns:a="'+a+'" name="Jini"><a:themeElements><a:clrScheme 
 const master='<p:sldMaster'+xmlns+'>'+openTree+closeTree+'<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>';
 const layout='<p:sldLayout'+xmlns+' type="blank" preserve="1">'+openTree+closeTree+override+'</p:sldLayout>';
 const blobOf=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('PNG 변환에 실패했습니다.')),'image/png'));
+
+// PPTX에서 텍스트와 패널이 각각 선택되도록, 그림 대신 실제 도형을 기록한다.
+function inkParts(value,def='#000000'){
+  const v=String(value||def).trim(),m=v.match(/^rgba?\(([^)]+)\)/i);
+  if(m){
+    const p=m[1].split(',').map(Number);
+    return {hex:p.slice(0,3).map(x=>clamp(Math.round(x),0,255).toString(16).padStart(2,'0')).join('').toUpperCase(),opacity:p[3]??1};
+  }
+  const c=v.replace(/^#/,'');
+  return {hex:/^[a-f\d]{6}$/i.test(c)?c.toUpperCase():/^[a-f\d]{3}$/i.test(c)?c.toUpperCase().replace(/./g,v=>v+v):def.replace('#',''),opacity:1};
+}
+function solid(value,alpha=1){
+  const {hex,opacity}=inkParts(value);
+  return '<a:solidFill><a:srgbClr val="'+hex+'"><a:alpha val="'+Math.round(clamp(alpha*opacity,0,1)*100000)+'"/></a:srgbClr></a:solidFill>';
+}
+function fontFace(name){
+  if(!name||name==='JiniSans'||name.startsWith('+'))return '맑은 고딕';
+  return name==='JiniSerif'?'바탕':name;
+}
+function splitRuns(runs){
+  const lines=[[]];
+  for(const run of runs){
+    const fragments=String(run.text??'').split(/\r\n?|\n/);
+    fragments.forEach((text,i)=>{
+      if(i)lines.push([]);
+      if(text)lines[lines.length-1].push({...run,text});
+    });
+  }
+  return lines.map(runs=>({runs}));
+}
+function nativeShape(l,id,X,Y,scaleX,scaleY){
+  const text=l.type==='text',fmt=(text?l.format:l.panel)||{},n=l.native;
+  const keep=n&&(!text||l.text===n.text&&!l.format);
+  const sx=l.w/(keep?n.w:fmt.baseW||l.baseW||l.w),sy=l.h/(keep?n.h:fmt.baseH||l.baseH||l.h);
+  const geo=keep?{x:l.x+(n.box.x-n.x)*sx,y:l.y+(n.box.y-n.y)*sy,w:n.box.w*sx,h:n.box.h*sy,rotation:n.box.rotation}:l;
+  const x=X(geo.x),y=Y(geo.y),w=Math.max(1,X(geo.x+geo.w)-x),h=Math.max(1,Y(geo.y+geo.h)-y);
+  const rotation=Math.round((fmt.rotation??geo.rotation??0)*60000);
+  let xml='<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="'+safe(l.name||(text?'텍스트 ':'패널 ')+id)+'" descr="JiniLayer:'+l.type+'"/><p:cNvSpPr'+(text?' txBox="1"':'')+'/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm rot="'+rotation+'"><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm>';
+  if(!text){
+    const rad=fmt.radius??Math.min(geo.w,geo.h)/6;
+    const adj=Math.round(clamp(rad*Math.min(scaleX*sx,scaleY*sy)/Math.min(w,h),0,.5)*1e5);
+    const color=fmt.color??'#ffffff';
+    xml+='<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val '+adj+'"/></a:avLst></a:prstGeom>'+solid(color,fmt.opacity??1);
+    return xml+(fmt.stroke?'<a:ln w="'+Math.max(1,Math.round((fmt.strokeWidth||1)*scaleX*sx))+'">'+solid(fmt.stroke)+'</a:ln>':'<a:ln><a:noFill/></a:ln>')+'</p:spPr></p:sp>';
+  }
+  xml+='<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></p:spPr>';
+  const data=keep?n:fmt,para=keep?n.paragraphs:splitRuns(fmt.runs?.length&&fmt.runs.map(r=>r.text).join('')===l.text?fmt.runs:[{text:l.text}]);
+  const insets=data.insets||[0,0,0,0];
+  const emX=scaleX*sx,emY=scaleY*sy,szUnit=emY/127,spUnit=emX/127;
+  const szDefault=fmt.size||((l.h/sy)/Math.max(1,para.length)*.86);
+  const align=v=>({center:'ctr',right:'r',left:'l',l:'l',r:'r',ctr:'ctr',just:'just',dist:'dist'})[v]||'ctr';
+  const anchor=['t','ctr','b'].includes(data.anchor)?data.anchor:'ctr';
+  xml+='<p:txBody><a:bodyPr wrap="'+(keep&&data.wrap?'square':'none')+'" anchor="'+anchor+'" lIns="'+Math.round(insets[0]*emX)+'" tIns="'+Math.round(insets[1]*emY)+'" rIns="'+Math.round(insets[2]*emX)+'" bIns="'+Math.round(insets[3]*emY)+'" vertOverflow="overflow" horzOverflow="overflow"><a:noAutofit/></a:bodyPr><a:lstStyle/>';
+  for(const par of para){
+    xml+='<a:p><a:pPr algn="'+align(par.align||data.align)+'" marL="'+Math.round((par.margin||0)*emX)+'">';
+    for(const key of ['lnSpc','spcBef','spcAft']){
+      const prop=par[key];
+      if(prop!=null)xml+='<a:'+key+'>'+(prop.pct!=null?'<a:spcPct val="'+Math.round(prop.pct)+'"/>':'<a:spcPts val="'+Math.max(0,Math.round(prop.px*szUnit))+'"/>')+'</a:'+key+'>';
+      else if(key!=='lnSpc')xml+='<a:'+key+'><a:spcPts val="0"/></a:'+key+'>';
+    }
+    xml+='<a:buNone/></a:pPr>';
+    let size=Math.round(clamp(szDefault*szUnit,100,400000));
+    for(const run of par.runs){
+      if(run==null){xml+='<a:br/>';continue;}
+      const face=safe(fontFace(run.family||fmt.family));
+      const lat=safe(fontFace(run.latin||run.family||fmt.family));
+      size=Math.round(clamp((run.size||szDefault)*szUnit,100,400000));
+      const weight=run.weight??fmt.weight??400;
+      const spacing=Math.round(clamp((run.spacing??fmt.spacing??0)*spUnit,-400000,400000));
+      const bold=weight==='bold'||Number(weight)>=600;
+      xml+='<a:r><a:rPr lang="ko-KR" altLang="en-US" sz="'+size+'" b="'+Number(bold)+'" i="'+Number(!!(run.italic??fmt.italic))+'" spc="'+spacing+'"'+(run.underline?' u="sng"':'')+'>'+solid(run.color||fmt.color||'#000000')+'<a:latin typeface="'+lat+'"/><a:ea typeface="'+face+'"/><a:cs typeface="'+lat+'"/></a:rPr><a:t>'+safe(run.text)+'</a:t></a:r>';
+    }
+    xml+='<a:endParaRPr lang="ko-KR" sz="'+size+'"/></a:p>';
+  }
+  return xml+'</p:txBody></p:sp>';
+}
 async function write(slides,progress=()=>{}){
   if(!slides?.length)throw Error('저장할 슬라이드가 없습니다.');
   const zip=new JSZip(),ids=[],links=[['slideMaster','slideMasters/slideMaster1.xml']],types=[],s0=slides[0];
@@ -37,13 +113,18 @@ async function write(slides,progress=()=>{}){
     const X=x=>Math.round(frame.x+x*frame.w/s.w),Y=y=>Math.round(frame.y+y*frame.h/s.h);
     ids.push('<p:sldId id="'+(256+i)+'" r:id="rId'+(i+2)+'"/>');
     links.push(['slide',file]);
-    let body='';
+    let body='',shapeId=1;
     for(const l of s.layers){
-      if(l.hidden||!l.canvas||!l.w||!l.h)continue;
-      const img='media/layer'+(++media)+'.png',id=refs.push(['image','../'+img]);
+      if(l.hidden||!l.w||!l.h)continue;
+      if(l.type==='panel'||(l.type==='text'&&l.text?.trim())){
+        body+=nativeShape(l,++shapeId,X,Y,frame.w/s.w,frame.h/s.h);
+        continue;
+      }
+      if(!l.canvas)continue;
+      const id=++shapeId,img='media/layer'+(++media)+'.png',relId=refs.push(['image','../'+img]);
       zip.file('ppt/'+img,await (await blobOf(l.canvas)).arrayBuffer(),{compression:'STORE'});
       const x=X(l.x),y=Y(l.y),w=Math.max(1,X(l.x+l.w)-x),h=Math.max(1,Y(l.y+l.h)-y);
-      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+id+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+relId+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
     }
     add('ppt/'+file,'<p:sld'+xmlns+'>'+openTree+body+closeTree+override+'</p:sld>','presentationml.slide');
     rels('ppt/'+file,refs);
@@ -163,7 +244,7 @@ function shapePath(props,w,h){
   const poly=pts=>{for(let i=0;i<pts.length;i+=2)path[i?'lineTo':'moveTo'](pts[i]*w,pts[i+1]*h);path.closePath();};
   if(name==='ellipse')path.ellipse(w/2,h/2,w/2,h/2,0,0,Math.PI*2);
   else if(name==='roundRect'){
-    const radius=Number(attr(inside(geom,'gd'),'fmla').split(' ').pop())||16667;
+    const radius=Number(attr(inside(geom,'gd'),'fmla','val 16667').split(' ').pop());
     path.roundRect(0,0,w,h,Math.max(0,Math.min(w,h)*radius/100000));
   }
   else if(name==='line'||name==='straightConnector1'){path.moveTo(0,0);path.lineTo(w,h);}
@@ -185,7 +266,7 @@ function shapePath(props,w,h){
   }else path.rect(0,0,w,h);
   return path;
 }
-function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
+function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k,meta){
   const bp=first(body,'bodyPr'),lb=first(layoutShape,'txBody'),fallback=first(lb,'bodyPr'),type=attr(inside(shape,'ph'),'type',attr(inside(layoutShape,'ph'),'type'));
   const title=type==='title'||type==='ctrTitle',style=inside(master,title?'titleStyle':type==='body'?'bodyStyle':'otherStyle');
   const inset=(key,d)=>num(bp,key,num(fallback,key,d))*k;
@@ -196,6 +277,9 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
   const lines=[],anchor=attr(bp,'anchor',attr(fallback,'anchor','t')),fontRef=first(first(shape,'style'),'fontRef');
   const paragraphs=list(body,'p');
   const spacing=(e,base=0)=>first(e,'spcPts')?num(first(e,'spcPts'),'val')*pt/100:num(first(e,'spcPct'),'val',100000)*base/100000;
+  // 값이 확정된 스타일만 저장하고 외부 문서의 관계, 링크 및 매크로는 복사하지 않는다.
+  const storeSpace=e=>!e?undefined:first(e,'spcPts')?{px:num(first(e,'spcPts'),'val')*pt/100}:{pct:num(first(e,'spcPct'),'val',100000)};
+  Object.assign(meta,{anchor,wrap:attr(bp,'wrap','square')!=='none',insets:[x,y,w-x-W,h-y-H],paragraphs:[]});
   let raw='';
   for(const par of paragraphs){
     const pr=first(par,'pPr'),level='lvl'+(num(pr,'lvl')+1)+'pPr',sources=[pr,first(first(body,'lstStyle'),level),first(first(lb,'lstStyle'),level),first(style,level)].filter(Boolean);
@@ -212,10 +296,10 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
       const size=clamp(num(find('sz'),'sz',title?3600:1800)*pt/100,1,4096);
       const fontName=attr(findEl('ea'),'typeface')||attr(findEl('latin'),'typeface');
       const family=window.JiniFonts?.family(fontName)||'JiniSans',weight=yes(find('b'),'b')||/bold|굵게/i.test(fontName)?700:/light/i.test(fontName)?300:400,italic=yes(find('i'),'i');
-      const font=window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
+      const font=/맑은 고딕|Malgun Gothic/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Malgun Gothic", JiniSans':window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
       const ink=color(findEl('solidFill'),colors,color(fontRef,colors,'#'+(colors.tx1||'000000')));
       const tracking=num(find('spc'),'spc')*pt/100;
-      runs.push({value,font,size,ink,tracking,underline:attr(find('u'),'u','none')!=='none'});
+      runs.push({value,font,size,ink,tracking,weight,italic,family:fontName||family,latin:attr(findEl('latin'),'typeface')||fontName||family,underline:attr(find('u'),'u','none')!=='none'});
     }
     if(raw)raw+='\n';raw+=runs.map(q=>q?.value??'\n').join('');
     let line;
@@ -224,6 +308,10 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
     begin();
     const bullet=attr(first(pr,'buChar'),'char');
     if(bullet&&runs[0])runs.unshift({...runs[0],value:bullet+' '});
+    meta.paragraphs.push({
+      align,margin,lnSpc:storeSpace(first(pr,'lnSpc')),spcBef:storeSpace(first(pr,'spcBef')),spcAft:storeSpace(first(pr,'spcAft')),
+      runs:runs.map(v=>v&&({text:v.value,size:v.size,color:v.ink,spacing:v.tracking,weight:v.weight,italic:v.italic,underline:v.underline,latin:v.latin,family:v.family}))
+    });
     for(const run of runs){
       if(!run){begin();continue;}
       ctx.font=run.font;
@@ -246,7 +334,7 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
   }
   if(!raw.trim())return;
   const total=lines.reduce((sum,row)=>sum+row.height+row.before+row.after,0);
-  const ratio=lines.reduce((v,row)=>Math.min(v,row.limit/(row.width||1)),Math.min(1,H/Math.max(1,total)));
+  const ratio=attr(inside(shape,'cNvPr'),'descr')==='JiniLayer:text'?1:lines.reduce((v,row)=>Math.min(v,row.limit/(row.width||1)),Math.min(1,H/Math.max(1,total)));
   y+=(H-total*ratio)*(anchor==='ctr'?0.5:anchor==='b'?1:0);
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
@@ -265,6 +353,7 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k){
     y+=(line.after+line.height)*ratio;
   }
   ctx.restore();
+  meta.text=raw;
   return raw;
 }
 function trim(layer){
@@ -365,7 +454,20 @@ async function render(doc,path,emuW,emuH){
   const phs=shapes(tree(layout)).filter(e=>inside(e,'ph'));
   function commit(layer){
     const result=trim(layer);
-    if(result)layers.push(result);
+    if(result){
+      if(result.native){
+        const n=result.native;
+        Object.assign(n,{x:result.x,y:result.y,w:result.w,h:result.h,box:result.box});
+        const mx=n.scaleX||1,my=n.scaleY||1;
+        if(n.insets)n.insets=n.insets.map((a,i)=>a*(i%2?my:mx));
+        for(const par of n.paragraphs||[]){
+          par.margin*=mx;
+          for(const key of ['lnSpc','spcBef','spcAft'])if(par[key]?.px)par[key].px*=my;
+          for(const run of par.runs)if(run){run.size*=my;run.spacing*=mx;}
+        }
+      }
+      layers.push(result);
+    }
   }
   async function visit(n,o,base,isMaster=false){
     const ph=inside(n,'ph'),phNode=ph&&phs.find(z=>num(inside(z,'ph'),'idx')===num(ph,'idx'));
@@ -404,8 +506,10 @@ async function render(doc,path,emuW,emuH){
           brush.strokeStyle='#c5ccd5';brush.strokeRect(0,0,tw,rowH);brush.restore();
           const bounds=bounded(tw,rowH,m.translate(x,y),w,h);
           if(bounds){
-            const text=textRuns(bounds.ctx,first(tc,'txBody'),tc,null,master.root,colors,tw,rowH,k);
-            if(text)commit({...bounds.layer,type:'text',name:text.slice(0,40),text});
+            const native={scaleX:Math.hypot(m.a,m.b),scaleY:Math.hypot(m.c,m.d)};
+            const text=textRuns(bounds.ctx,first(tc,'txBody'),tc,null,master.root,colors,tw,rowH,k,native);
+            const c=m.transformPoint({x:x+tw/2,y:y+rowH/2}),cw=tw*native.scaleX,ch=rowH*native.scaleY;
+            if(text)commit({...bounds.layer,type:'text',name:text.slice(0,40),text,native,box:{x:c.x-cw/2,y:c.y-ch/2,w:cw,h:ch,rotation}});
           }
           x+=tw;
         }
@@ -431,14 +535,21 @@ async function render(doc,path,emuW,emuH){
         ctx.drawImage(layer.canvas,layer.x,layer.y);layer.canvas.width=1;
       }else{
         const item={...layer,name:title,type:desc==='JiniLayer:text'?'text':'object',box};
+        const geo=first(prop,'prstGeom');
+        if(!blip&&attr(geo,'prst')==='roundRect'&&typeof f==='string'&&(!stroke||typeof stroke==='string')){
+          const rounded=Number(attr(inside(geo,'gd'),'fmla','val 16667').split(' ').pop()),fillInfo=inkParts(f);
+          item.type='panel';item.native={};
+          item.panel={radius:Math.min(dw,dh)*rounded/1e5,opacity:fillInfo.opacity,color:'#'+fillInfo.hex,stroke,strokeWidth:lw};
+        }
         if(exactGrid&&!line)layers.push(item);else commit(item);
       }
     }else layer.canvas.width=1;
     if(txt&&inside(txt,'t')){
       const box=bounded(W,H,m,w,h);
       if(!box)return;
-      const text=textRuns(box.ctx,txt,n,phNode,master.root,colors,W,H,k);
-      if(text)commit({...box.layer,name:text.trim().slice(0,60),type:'text',text,box:{x:mid.x-dw/2,y:mid.y-dh/2,w:dw,h:dh,rotation}});
+      const native={scaleX:Math.hypot(m.a,m.b),scaleY:Math.hypot(m.c,m.d)};
+      const text=textRuns(box.ctx,txt,n,phNode,master.root,colors,W,H,k,native);
+      if(text)commit({...box.layer,name:text.trim().slice(0,60),type:'text',text,native,box:{x:mid.x-dw/2,y:mid.y-dh/2,w:dw,h:dh,rotation}});
     }
   }
   if(!['0','false'].includes(attr(owner.root,'showMasterSp'))){

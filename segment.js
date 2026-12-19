@@ -397,7 +397,7 @@
     }
     return results;
   }
-  window.segment=async function(originalCanvas,options={}){
+  window.PixelOps={heal,expand,components,canvas,surface,simpleObjects,separate,glyphs};window.segment=async function(originalCanvas,options={}){
     const {width:w,height:h}=originalCanvas;
     const src=originalCanvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
     const level=max(0,min(100,Number(options.threshold??35)));

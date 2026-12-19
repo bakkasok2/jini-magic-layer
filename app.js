@@ -6,7 +6,7 @@ const icon=k=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" strok
 document.querySelectorAll('[data-ico]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.ico)));
 let slides=[],index=0,pick=-1,refFile,base='',view='result',zoom=1,drag,tool,points=[],timer;
 const S=()=>slides[index],L=()=>S()?.layers[pick],frame=()=>new Promise(r=>setTimeout(r,12));
-const typ=l=>({background:'배경',object:'그림',text:'텍스트'}[l.type]);
+const typ=l=>({background:'배경',object:'그림',panel:'본문 도형',text:l.text?'글상자':'글자 이미지'}[l.type]);
 const safe=s=>s.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,64);
 const el=(tag,str='',cls='')=>{let n=document.createElement(tag);n.textContent=str;n.className=cls;return n};
 function btn(t,f,cls='ghost'){let n=el('button',t,cls);n.type='button';n.onclick=f;return n}
@@ -15,7 +15,7 @@ function progress(text,n=0){$('status').textContent=text;$('bar').value=n;if(!$(
 $('busy').oncancel=e=>e.preventDefault();
 async function run(fn){try{await fn()}catch(e){console.error(e);msg(e.message||'작업을 완료하지 못했습니다.')}finally{$('busy').close()}}
 function modal(t,html,opts=[]){$('dtitle').textContent=t;$('content').innerHTML=html;$('opts').replaceChildren(...opts.map(([t,f],i)=>btn(t,()=>{$('modal').close();f()},i===opts.length-1?'primary':'ghost')));$('modal').showModal()}
-$('help').onclick=()=>modal('사용 방법','<p><b>1. 원본 열기</b><br>원본 PPTX 한 개를 선택하세요. 같은 슬라이드의 분리본이 있다면 먼저 ‘분리 참고본 추가’를 눌러 주세요. 두 파일을 함께 놓을 수도 있습니다.</p><p><b>2. 경계 확인</b><br>레이어 옆의 눈 아이콘으로 결과를 확인하세요. 평면 사진은 색과 윤곽으로 추정하므로 겹친 개체가 섞이거나 가려진 부분이 흐릴 수 있습니다. ‘영역 분리’에서 직접 수정할 수 있습니다.</p><p><b>3. 편집과 저장</b><br>개체를 끌어 이동하고 텍스트를 바꾸거나 크기를 줄일 수 있습니다. PPTX에는 보이는 레이어를 각각 PNG로 저장합니다. 글자는 그림으로 들어갑니다.</p><p>일부 차트·SmartArt·복잡한 도형은 원본과 다를 수 있습니다. 그림 한 장으로 저장된 슬라이드가 가장 안정적입니다.</p><p>서체 안내　<a href="https://noonnu.cc/font_page/34" target="_blank" rel="noopener">본고딕</a> · <a href="https://noonnu.cc/font_page/35" target="_blank" rel="noopener">본명조</a> · <a href="fonts/OFL.txt" target="_blank">OFL</a></p>',[['확인',()=>{}]]);
+$('help').onclick=()=>modal('사용 방법','<p><b>1. 원본 열기</b><br>원본 PPTX 한 개를 선택하세요. 같은 슬라이드의 분리본이 있다면 먼저 ‘분리 참고본 추가’를 눌러 주세요. 두 파일을 함께 놓을 수도 있습니다.</p><p><b>2. 경계 확인</b><br>레이어 옆의 눈 아이콘으로 결과를 확인하세요. 평면 사진은 색과 윤곽으로 추정하므로 겹친 개체가 섞이거나 가려진 부분이 흐릴 수 있습니다. ‘영역 분리’에서 직접 수정할 수 있습니다.</p><p><b>3. 편집과 저장</b><br>개체를 끌어 이동하고 텍스트를 바꾸거나 크기를 줄일 수 있습니다. 글상자와 본문 도형은 PowerPoint에서 편집할 수 있습니다. 그림은 투명 PNG로 저장됩니다. OCR 오탈자를 검토하고 ‘글자 이미지’는 글자 바꾸기로 문구를 입력하세요.</p><p>일부 차트·SmartArt·복잡한 도형은 원본과 다를 수 있습니다. 그림 한 장으로 저장된 슬라이드가 가장 안정적입니다.</p><p>서체 안내　<a href="https://noonnu.cc/font_page/34" target="_blank" rel="noopener">본고딕</a> · <a href="https://noonnu.cc/font_page/35" target="_blank" rel="noopener">본명조</a> · <a href="fonts/OFL.txt" target="_blank">OFL</a></p>',[['확인',()=>{}]]);
 function home(e){e?.preventDefault();if(!slides.length)return;modal('새 파일을 여시겠어요?','현재 작업은 사라집니다. 필요한 결과를 먼저 저장해 주세요.',[['취소',()=>{}],['새 파일',()=>{slides=[];setRef();$('editor').hidden=true;$('welcome').hidden=false;$('layers').replaceChildren();$('slides').replaceChildren();$('properties').replaceChildren();tool=null;window.scrollTo(0,0)}]])}
 $('home').onclick=$('new').onclick=home;
 function setRef(f){refFile=f;$('attach').innerHTML=f?'':icon('plus')+'분리 참고본 추가 <span>(선택)</span>';if(f)$('attach').textContent='참고본  '+f.name+'  ✕'}
@@ -37,19 +37,35 @@ function load(f,ref){run(async()=>{
  progress('슬라이드를 이미지로 변환하는 중');await frame();
  let src=await Office.read(f,(n,m)=>progress('원본 변환  '+n+' / '+m,.2*n/m));
  let guide=ref?await Office.read(ref,(n,m)=>progress('참고본 분석  '+n+' / '+m,.2+.17*n/m)):null;
- if(guide&&guide.length!==src.length)throw Error('원본과 참고본의 슬라이드 수가 다릅니다.');
- for(const [i,s] of src.entries()){
-  const status=(a='')=>progress('레이어 분리 및 검증  '+(i+1)+' / '+src.length+a,.37+.62*i/src.length);
+ if(guide&&guide.length!==src.length){
+  if(guide.length!==1)throw Error('참고본은 원본과 같은 장수 또는 교정한 한 장을 선택하세요.');
+  const small=s=>{let c=make(128,72);c.getContext('2d').drawImage(s.original,0,0,128,72);return c};
+  let target=small(guide[0]),scores=src.map(s=>error(small(s),target)),best=Math.min(...scores);
+  if(best>32)throw Error('참고본과 비슷한 슬라이드를 찾지 못했습니다.');
+  guide=Object.assign([],{[scores.indexOf(best)]:guide[0]});
+ }
+ let failure='';
+ try{for(const [i,s] of src.entries()){
+  const status=(a='')=>progress('레이어 분리  '+(i+1)+' / '+src.length+' '+a,.37+.62*i/src.length);
   status();await frame();s.method='원본 개체';
-  if(guide&&!guide[i].flat&&guide[i].layers.length>1){
-   s.layers=match(s,guide[i]);s.method='참고본 윤곽';
+  const ref=guide?.[i];
+  if(ref&&!ref.flat&&ref.layers.length>1&&ref.layers.some(l=>l.type==='text'&&l.text||l.type==='panel')){
+   let rx=s.w/ref.w,ry=s.h/ref.h;
+   s.layers=ref.layers.map(l=>({...l,x:l.x*rx,y:l.y*ry,w:l.w*rx,h:l.h*ry}));s.method='참고본 글상자·도형';
   }else if(s.flat){
-   const res=await auto(s,35,n=>status(' · '+n+'차'));s.layers=res.layers;s.method='자동 추정 · '+res.tries+'회 검사';
+   let rows=[];
+   if($('ocr').checked&&!failure)try{rows=await JiniOCR.recognize(s.original,status)}catch(e){failure=e.message}
+   status('윤곽과 배경 복원 중');
+   s.layers=await Precise.split(s,rows);
+   if(ref&&!ref.flat&&ref.layers.length>1&&!rows.length&&!s.layers.some(l=>l.type==='panel'))s.layers=match(s,ref);
+   s.method=summary(s);
   }
   if(guide)guide[i]=null;
- }
+ }}finally{await JiniOCR.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
+ if(failure)modal('일부 글자 인식 실패',failure+'<p>글자 이미지를 선택한 뒤 글자 바꾸기로 문구를 입력하거나 다시 분리하세요.</p>',[['확인',()=>{}]]);
 })}
+function summary(s){let n=s.layers.filter(l=>l.type==='text'&&l.text).length;return n?'글상자 '+n+'개 · 인식 결과 확인 필요':'글자 미인식 · 이미지 확인 필요'}
 function enter(src,title){
  slides=src;base=title;$('name').textContent=title+'.pptx';$('welcome').hidden=true;$('editor').hidden=false;
  $('count').textContent=src.length;$('slides').replaceChildren();
@@ -117,22 +133,25 @@ function props(){
  r.append(btn('PNG 저장',()=>savePNG(l.canvas,safe(l.name)+'.png')));p.append(r)
 }
 function edit(l){
- modal('글자 바꾸기','<textarea id="txt" rows="3" placeholder="새 문구를 입력하세요"></textarea><select id="face"><option value="JiniSans">본고딕</option><option value="JiniSerif">본명조</option></select><p>색상 <input type="color" id="col" value="#202039">　굵기 <input type="range" min="300" max="900" value="650" id="bold"></p>현재 영역 안에 맞춰 PNG로 교체합니다. 기울어진 글자는 수평으로 바뀝니다.',[['취소',()=>{}],['교체',()=>{
+ modal('글자 바꾸기','<textarea id="txt" rows="3" placeholder="새 문구를 입력하세요"></textarea><select id="face"><option value="JiniSans">본고딕</option><option value="JiniSerif">본명조</option></select><p>색상 <input type="color" id="col" value="#202039">　굵기 <input type="range" min="300" max="900" value="650" id="bold"></p>PowerPoint 글상자로 저장합니다. 기울어진 글자는 수평으로 바뀝니다.',[['취소',()=>{}],['교체',()=>{
  const t=$('txt').value.trim();if(!t)return msg('문구를 입력하세요.');
  let c=make(l.w*2,l.h*2),q=c.getContext('2d'),family=$('face').value,weight=+$('bold').value,px=JiniFonts.fit(q,t,c.width,c.height,{family,weight,scale:.97});
  q.font=weight+' '+px+'px '+family;q.textAlign='center';q.textBaseline='middle';q.fillStyle=$('col').value;
  let lines=t.split('\n');lines.forEach((line,i)=>q.fillText(line,c.width/2,c.height/2+(i-(lines.length-1)/2)*1.2*px,c.width));
- remember();l.canvas=c;l.name=t.slice(0,36);l.text=t;refresh()
- }]]);$('txt').value=l.text||'';$('txt').focus()
+ remember();l.canvas=c;l.name=t.slice(0,36);l.text=t;l.format={family,weight,color:$('col').value,size:px/2,baseW:l.w,baseH:l.h};delete l.native;refresh()
+ }]]);$('txt').value=l.text||'';if(l.format){$('col').value=l.format.color;$('bold').value=l.format.weight;$('face').value=l.format.family}$('txt').focus()
 }
 $('clean').onclick=()=>modal('배경 설정','<p>선택한 슬라이드의 배경만 변경합니다. 단색을 선택하면 배경에 남은 흔적도 함께 사라집니다.</p><p>단색　<input id="solid" type="color" value="#ffffff"></p>',[['원래 배경',()=>{remember();S().layers[0]={...S().initial[0]};pick=0;view='result';refresh()}],['투명',()=>setBg()],['단색 적용',()=>setBg($('solid').value)]]);
 function setBg(color){let s=S(),c=make(s.w,s.h),ctx=c.getContext('2d');if(color){ctx.fillStyle=color;ctx.fillRect(0,0,s.w,s.h)}
  remember();s.layers[0]={type:'background',name:'배경',x:0,y:0,w:s.w,h:s.h,canvas:c};pick=0;view='result';refresh()}
-$('rerun').onclick=()=>modal('현재 슬라이드 다시 분리','<p>원본에서 다시 시작합니다. 사진은 개체 경계와 가려진 부분을 추정합니다.</p><label>경계 민감도　<input type="range" id="limit" min="0" max="100" value="35"></label>',[['처음 결과 복원',()=>{remember();S().layers=S().initial.map(l=>({...l}));select(index)}],['직접 분리 시작',()=>{let s=S();remember();s.layers=[{type:'background',name:'배경',canvas:s.original,x:0,y:0,w:s.w,h:s.h}];select(index);msg('영역 분리에서 개체 경계를 지정하세요.')}],['자동 분리',()=>run(async()=>{
- let s=S();progress('경계 분석 중');await frame();let res=await auto(s,+$('limit').value,n=>progress('분리 결과 검증 중 · '+n+'차',n/4));remember();s.layers=res.layers;s.method='자동 추정 · '+res.tries+'회 검사';select(index)
+$('rerun').onclick=()=>modal('현재 슬라이드 다시 분리','<p>원본 이미지에서 글자·본문 도형·그림을 다시 찾습니다. 편집 내용은 실행 취소로 되돌릴 수 있습니다.</p><label><input type="checkbox" id="retry" checked> 글자 인식 (인터넷 필요)</label>',[['취소',()=>{}],['다시 분리',()=>run(async()=>{
+ const s=S();progress('경계 분석 중');await frame();try{
+ let rows=$('retry').checked?await JiniOCR.recognize(s.original,m=>progress(m)):[];
+ let layers=await Precise.split(s,rows);remember();s.layers=layers;s.method=summary(s);pick=-1;view='result';tool=null;refresh()
+ }finally{await JiniOCR.stop()}
 })]]);
 $('cut').onclick=()=>{
- if(!L())pick=0;
+ if(!L())pick=0;if(L().type==='panel'||L().text)return msg('그림이나 배경 레이어를 선택하세요.');
  if(L().hidden)return msg('숨긴 레이어를 먼저 표시하세요.');
  modal('영역 분리','<p id="target"></p><p>선택한 레이어에서 대상 둘레를 따라 점을 찍고 분리 적용을 누르세요. 첫 점과 마지막 점은 자동으로 연결됩니다.</p>');
  $('target').textContent='대상 레이어　'+L().name;

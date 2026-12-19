@@ -1,0 +1,237 @@
+(()=>{
+'use strict';
+const {make,compose}=Engine,{heal,expand,canvas,components,surface,simpleObjects,separate,glyphs}=PixelOps;
+const {min,max,abs,round,floor,ceil}=Math;
+const context=c=>c.getContext('2d',{willReadFrequently:true}), pixels=c=>context(c).getImageData(0,0,c.width,c.height).data;
+const light=(p,i)=>(p[i*4]*77+p[i*4+1]*150+p[i*4+2]*29)>>8;
+const within=(x,y,r,m=0)=>x>=r.x-m&&x<r.x+r.w+m&&y>=r.y-m&&y<r.y+r.h+m;
+const hex=rgb=>'#'+rgb.map(v=>Math.min(255,Math.max(0,round(v))).toString(16).padStart(2,'0')).join('');
+const block=(x,y,w,h,name,type,c)=>({x,y,w,h,name,type,canvas:c});
+function panel(x,y,w,h,radius,color,opacity,name='둥근 사각형'){
+ let c=make(w,h),g=context(c);g.beginPath();g.roundRect(0,0,w,h,radius);g.fillStyle=color;g.globalAlpha=opacity;g.fill();
+ return {...block(x,y,w,h,name,'panel',c),panel:{radius,color,opacity}}
+}
+function textLayer(t){
+ const {text,x,y,w,h}=t,weight=t.weight||600,color=t.color||'#171717',family=t.family||'JiniSans',runs=t.runs||[{text,color,weight}];
+ let c=make(w*2,h*2),g=context(c);g.scale(2,2);
+ const font=(r,sz)=>{g.font=(r.weight||weight)+' '+sz+'px "'+(family==='JiniSans'?'Malgun Gothic':family==='JiniSerif'?'Batang':family)+'", '+family;g.textBaseline='alphabetic'};
+ function metrics(sz){
+  let width=0,top=0,bot=0;
+  for(let r of runs){font(r,sz);let m=g.measureText(r.text);width+=m.width;top=max(top,m.actualBoundingBoxAscent);bot=max(bot,m.actualBoundingBoxDescent)}
+  return {width,top,bot}
+ }
+ let size=t.size||h*.90,ms=metrics(size);
+ size*=min(1,w/ms.width*1.055,(h*.98)/max(1,ms.top+ms.bot));
+ ms=metrics(size);
+ let spacing=t.spacing??max(-.065*size,min(.1*size,(w-ms.width-1)/max(1,text.length-1)));
+ let left=(w-ms.width-spacing*(text.length-1))/2,base=(h+ms.top-ms.bot)/2;
+ for(let r of runs){font(r,size);g.fillStyle=r.color||color;for(let ch of r.text){g.fillText(ch,left,base);left+=g.measureText(ch).width+spacing}}
+ return {...block(x,y,w,h,text.slice(0,50),'text',c),text,format:{size,weight,color,family,runs,spacing,baseW:w,baseH:h,align:'center'}}
+}
+// 긴 직선의 양옆을 비교한다. 사진 질감과 글자의 짧은 획은 제외한다.
+function panels(src,w,h){
+ const Y=new Uint8Array(w*h);for(let i=0;i<Y.length;i++)Y[i]=light(src,i);
+ function lines(vertical){
+  const N=vertical?w:h,M=vertical?h:w,A=vertical?1:w,B=vertical?w:1;
+  let results=[];
+  for(let a=3;a<N-3;a++){
+   let first=0,last=-1,count=0,sum=0,dir=0;
+   function flush(){
+    let len=last-first+1;
+    if(len>=M*.075&&count>len*.53&&sum/len>8)results.push({a,first,last,dir,sum,len});
+    count=sum=0
+   }
+   for(let b=1;b<M-1;b++){
+    const k=a*A+b*B;let d=Y[k]-Y[k-A],dx=Y[k+A]-Y[k-2*A],d0=Y[k-A]-Y[k-2*A],d1=Y[k+A]-Y[k];
+    if(abs(dx)<10||abs(d)<max(4,abs(d0),abs(d1))||d*dx<=0)continue;
+    const s=Math.sign(d);
+    if(count&&(b-last>max(5,M*.012)||dir!==s&&b-last>2))flush();
+    if(!count){first=b;dir=s}
+    if(s!==dir)continue;
+    last=b;count++;sum+=min(100,abs(dx));
+   }
+   flush()
+  }
+  return results.sort((a,b)=>b.sum-a.sum).slice(0,70)
+ }
+ const vs=lines(true),hs=lines(false),hits=[];
+ for(let l of vs)for(let r of vs){
+  let W=r.a-l.a;if(W<w*.095||W>w*.95||l.dir===r.dir)continue;
+  let lo=max(l.first,r.first),hi=min(l.last,r.last);
+  if(hi-lo<h*.055)continue;
+  const edge=(dir,top)=>hs.filter(a=>a.dir===dir&&(top?a.a<=lo+4&&a.a>lo-h*.28:a.a>=hi-4&&a.a<hi+h*.28)&&min(r.a,a.last)-max(l.a,a.first)>W*.35&&a.first>=l.a-8&&a.last<=r.a+8).sort((a,b)=>b.sum-a.sum)[0];
+  let top=edge(l.dir,true),bottom=edge(-l.dir,false);
+  if(!top&&!bottom)continue;
+  let rad=min(W*.2,max(4,((top||bottom).first-l.a+r.a-(top||bottom).last)*.5+3));
+  let y=top?.a??round(min(l.first,r.first)-rad),end=bottom?.a??round(max(l.last,r.last)+rad);
+  if(y<0||end>h||end-y<h*.09||max(l.len,r.len)<(end-y)*.38)continue;
+  let H=end-y;rad=min(rad,H*.25);
+  let inside=0,count=0;
+  for(let j=y+6;j<end-6;j+=5)for(let i=l.a+6;i<r.a-6;i+=5){let v=Y[j*w+i];if(l.dir===1?v>161:v<107)inside++;count++}
+  if(inside<count*.54)continue;
+  hits.push({x:l.a,y,w:W,h:H,radius:round(rad),color:l.dir===1?'#fffdf9':'#000000',opacity:l.dir===1?.80:.59,score:l.sum+r.sum+(top?.sum||0)+(bottom?.sum||0)})
+ }
+ let out=[];
+ for(let p of hits.sort((a,b)=>b.score-a.score))if(!out.some(q=>max(0,min(q.x+q.w,p.x+p.w)-max(q.x,p.x))*max(0,min(q.y+q.h,p.y+p.h)-max(q.y,p.y))>min(q.w*q.h,p.w*p.h)*.18))out.push(p);
+ for(let p of out){
+  let {x,y,w:W,h:H}=p,sign=p.color==='#000000'?-1:1;
+  function refine(a,sg){
+   let best=0,idx=a;
+   for(let u=max(3,a-round(W*.125));u<min(w-4,a+round(W*.125));u++){
+    let sum=0;
+    for(let j=y+round(H*.16);j<y+H*.84;j++){
+     let k=j*w+u,d=sg*(Y[k]-Y[k-1]);
+     if(d>=6&&d>=abs(Y[k+1]-Y[k])&&d>=abs(Y[k-1]-Y[k-2]))sum+=min(22,d)
+    }
+    let brightness=0,bs=0;for(let j=y+round(H*.16);j<y+H*.84;j+=5){brightness+=Y[j*w+u+(sg===sign?6:-7)];bs++}
+    if((brightness/bs-128)*sign<20)sum*=.09;
+    if(out.some(q=>q!==p&&q.color!==p.color&&abs(u-(sg===sign?q.x+q.w:q.x))<5))sum*=.04;
+    sum/=1+abs(u-a)/W;
+    if(sum>best){best=sum;idx=u}
+   }
+   return idx
+  }
+  let x0=refine(x,sign),x1=refine(x+W,-sign);p.x=x0;p.w=x1-x0;
+  let best=-1,rad=0;
+  for(let r=0;r<min(H/2,p.w/2,round(h*.11));r+=2){
+   let sum=0;
+   for(let z=0;z<16;z++){
+    let angle=(z+.5)*Math.PI/32;
+    for(let dx of [-1,1])for(let dy of [-1,1]){
+     const val=d=>Y[(dy===-1?y+r:H+y-r-1)*w+(dx===-1?x0+r:x1-r-1)+dy*round(Math.sin(angle)*(r+d))*w+dx*round(Math.cos(angle)*(r+d))];
+     sum+=min(45,max(-15,sign*(val(-2)-val(2))))
+    }
+   }
+   if(sum>best){rad=r;best=sum}
+  }
+  p.radius=rad||round(min(H,W)*.06);
+ }
+ return out.sort((a,b)=>a.x-b.x);
+}
+function cleanBase(c,panels,boxes,art=[]){
+ const w=c.width,h=c.height,src=pixels(c),out=src.slice(),mask=new Uint8Array(w*h);
+ function rect(p,m=0){
+  for(let j=max(0,floor(p.y-m));j<min(h,ceil(p.y+p.h+m));j++)mask.fill(1,j*w+max(0,floor(p.x-m)),j*w+min(w,ceil(p.x+p.w+m)))
+ }
+ for(let p of panels){
+  let color=p.color.match(/[0-9a-f]{2}/gi).map(a=>parseInt(a,16)),alpha=p.opacity;
+  for(let j=max(0,p.y-2);j<min(h,p.y+p.h+2);j++)for(let i=max(0,p.x-2);i<min(w,p.x+p.w+2);i++){
+   let rad=p.radius,xx=max(0,abs(i+.5-p.x-p.w/2)-p.w/2+rad),yy=max(0,abs(j+.5-p.y-p.h/2)-p.h/2+rad);
+   let d=Math.hypot(xx,yy)-rad,k=j*w+i;
+   if(d>2)continue;
+   if(alpha>.94||d>=-3){mask[k]=1;continue}
+   for(let z=0;z<3;z++)out[k*4+z]=(src[k*4+z]-alpha*color[z])/(1-alpha);
+  }
+ }
+ for(let p of boxes)rect(p,p.pad??2);
+ for(let l of art){
+  let a=pixels(l.canvas);
+  for(let j=0;j<l.h;j++)for(let i=0;i<l.w;i++)if(a[(j*l.w+i)*4+3]>8)mask[(j+l.y)*w+i+l.x]=1
+ }
+ let healed=out.slice(),filled=expand(mask,w,h,2);
+ // 서로 다른 사진을 맞붙인 배경은 경계 양쪽에서 따로 복원
+ let seam=0,best=h*.16;
+ for(let x=round(w*.2);x<w*.8;x++){
+  let hits=0;for(let y=0;y<h;y+=2)if(abs(light(src,y*w+x)-light(src,y*w+x-1))>55)hits++;
+  if(hits>best){best=hits;seam=x}
+ }
+ for(let [a,b] of seam?[[0,seam],[seam,w]]:[[0,w]]){
+  let width=b-a,part=new Uint8ClampedArray(width*h*4),cut=new Uint8Array(width*h);
+  for(let j=0;j<h;j++){let k=j*w+a;part.set(out.subarray(k*4,(k+width)*4),j*width*4);cut.set(filled.subarray(k,k+width),j*width)}
+  let result=heal(part,cut,width,h);
+  for(let j=0;j<h;j++)healed.set(result.subarray(j*width*4,(j+1)*width*4),(j*w+a)*4)
+ }
+ return block(0,0,w,h,'배경','background',canvas(w,h,healed))
+}
+function style(src,w,h,b){
+ let rgb=[],n=0;
+ for(let j=max(0,b.y-2);j<min(h,b.y+b.h+2);j++)for(let i=max(0,b.x-1);i<min(w,b.x+b.w+1);i++){
+  let k=j*w+i;rgb.push(k);n+=light(src,k)
+ }
+ let dark=n/rgb.length>133;rgb.sort((i,j)=>light(src,i)-light(src,j));let p=rgb[floor(rgb.length*(dark?.055:.945))]*4;
+ return {color:hex(src.slice(p,p+3)),weight:b.h>h*.045?700:500,size:b.h*(/^[\d.,%]+$/.test(b.text)?1.23:1.04)}
+}
+function figures(src,w,h,cards,boxes){
+ const cut=new Uint8Array(w*h);
+ for(let b of boxes)for(let j=max(0,b.y-3);j<min(h,b.y+b.h+3);j++)cut.fill(1,j*w+max(0,b.x-3),j*w+min(w,b.x+b.w+3));
+ const result=[];
+ for(let p of cards){
+  let bright=p.color!=='#000000',m=new Uint8Array(w*h),pad=round(p.radius*.3)+2;
+  for(let j=p.y+pad;j<p.y+p.h-pad;j++)for(let i=p.x+pad;i<p.x+p.w-pad;i++){
+   let k=j*w+i;if(cut[k])continue;
+   let lum=light(src,k),s=k*4,sat=max(src[s],src[s+1],src[s+2])-min(src[s],src[s+1],src[s+2]);
+   if(bright?(lum<155||sat>53&&lum<202):lum>155)m[k]=1
+  }
+  const groups=new Uint16Array(w*h);let n=0;
+  components(expand(m,w,h,1),w,h,round(w*h*.00016),w*h,(a,arr)=>{
+    if((a.r-a.x)*(a.b-a.y)<w*h*.00065||a.b-a.y<h*.028)return;
+    n++;for(let z=0;z<a.count;z++)if(m[arr[z]])groups[arr[z]]=n
+  });
+  if(n)result.push(...separate(src,heal(src,expand(groups,w,h,2),w,h),groups,w,h,'object',true))
+ }
+ return result
+}
+async function split(s,rows,extra){
+ let w=s.w,h=s.h,c=s.original,src=pixels(c),cards=extra?.panels||panels(src,w,h),plane=surface(src,w,h);
+ const boxes=rows.filter(b=>b.text&&b.w>2&&b.h>2&&(b.confidence==null||b.confidence>=32)).map(b=>({...b,x:round(b.x),y:round(b.y),w:round(b.w),h:round(b.h)}));
+ let text=boxes.map(b=>{
+  const t={...style(src,w,h,b),...b};
+  if(!t.runs&&b.w>w*.25&&b.text.length>4){
+   const half=floor(b.w/2),left=style(src,w,h,{...b,w:half}),right=style(src,w,h,{...b,x:b.x+half,w:half});
+   if(abs(parseInt(left.color.slice(1,3),16)-parseInt(right.color.slice(1,3),16))>124){
+    let seam=0,best=b.h*.43;
+    for(let x=b.x+floor(b.w*.12);x<b.x+b.w*.88;x++){
+     let votes=0;for(let y=b.y;y<b.y+b.h;y++)if(abs(light(src,y*w+x)-light(src,y*w+x-1))>56)votes++;
+     if(votes>best){best=votes;seam=x}
+    }
+    if(seam){let z=round((seam-b.x)/b.w*b.text.length);t.runs=[{text:b.text.slice(0,z),color:left.color},{text:b.text.slice(z),color:right.color}]}
+   }
+  }
+  return textLayer(t)
+ });
+ let objects=extra?.art||[];
+ if(!extra&&cards.length){
+  const missed=glyphs(src,w,h,35,null);
+  const ids=missed.mask,mask=expand(ids,w,h,1);
+  let additions=separate(src,heal(src,mask,w,h),mask,w,h,'text',true);
+  for(let l of additions){
+   if(boxes.some(b=>overlap(b,l)>.13)||l.w<l.h*1.65||l.h>h*.13)continue;
+   if(l.y>cards[0].y&&!cards.some(p=>within(l.x,l.y,p)&&within(l.x+l.w,l.y+l.h,p)))continue;
+   if(l.y<cards[0].y&&l.w<w*.055)continue;
+   if(text.some(t=>overlap(t,l)>.2))continue;
+   text.push(l);boxes.push(l)
+  }
+  objects=figures(src,w,h,cards,boxes);
+ }
+ if(!cards.length&&!extra){
+  let prev=await window.segment(c,{threshold:35});
+  if(!boxes.length&&plane)return prev;
+  let rest=prev.filter(l=>l.type==='text'&&!boxes.some(b=>overlap(b,l)>.13)&&l.w>l.h*1.35);
+  if(plane){
+   const erased=cleanBase(c,[],boxes),flat=await window.segment(erased.canvas,{threshold:35});
+   return [...flat,...text]
+  }
+  // 사진 배경에서는 경계가 불명확한 조각을 분리하지 않는다.
+  let keep=prev.filter(l=>l.type==='object'&&l.w*l.h<w*h*.14&&l.w*l.h>w*h*.003&&l.w>w*.04&&l.h>h*.05&&!boxes.some(b=>overlap(b,l)>.1)&&isolated(l,src,w,h));
+  objects=keep;text.push(...rest);boxes.push(...rest)
+ }
+ const bg=cleanBase(c,cards,[...boxes,...(extra?.erase||[])],objects);
+ return [bg,...cards.map((p,i)=>panel(p.x,p.y,p.w,p.h,p.radius,p.color,p.opacity,'본문 패널 '+(i+1))),...objects,...text]
+}
+function overlap(b,l){
+ return max(0,min(b.x+b.w,l.x+l.w)-max(b.x,l.x))*max(0,min(b.y+b.h,l.y+l.h)-max(b.y,l.y))/min(b.w*b.h,l.w*l.h)
+}
+function isolated(l,src,w,h){
+ const buf=pixels(l.canvas),W=l.canvas.width;let ok=0,all=0;
+ for(let j=0;j<l.h;j+=2)for(let i=0;i<l.w;i+=2){
+  let k=j*W+i;if(buf[k*4+3]<120)continue;
+  for(let [a,b] of [[-2,0],[2,0],[0,2],[0,-2]]){
+   if(buf[(k+a+b*W)*4+3]>100)continue;
+   let q=(j+l.y)*w+i+l.x;
+   all++;if(abs(light(src,q)-light(src,q+a+b*w))>24)ok++
+  }
+ }
+ return all>18&&ok/all>.52
+}
+window.Precise={panels,panel,textLayer,split,cleanBase,style};
+})();

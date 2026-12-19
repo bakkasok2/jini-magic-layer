@@ -3,7 +3,7 @@
 <header><a class="brand" href="#" id="home"><svg viewBox="0 0 40 40" width="37" height="37" fill="#6947f6"><path d="M2 27L20 36L38 27V31L20 40L2 31Z" opacity=".42"/><path d="M2 19L20 28L38 19V24L20 33L2 24Z" opacity=".74"/><path d="M1 13L20 3L39 13L20 23Z"/><path d="M31 0Q31 7 24 7Q31 7 31 14Q31 7 38 7Q31 7 31 0" stroke="white" stroke-width="2" paint-order="stroke"/></svg>지니 매직레이어</a><div class="actions"><span class="privacy" data-ico="lock">내 기기에서만 처리</span><button class="ghost" data-ico="help" id="help">사용 방법</button></div></header>
 <input type="file" id="upload" hidden accept=".pptx" multiple><input type="file" id="ref" hidden accept=".pptx">
 <main id="welcome">
-<section class="intro"><h1>PPTX를 <em>레이어별로</em> 분리하세요</h1><p>슬라이드의 글자와 그림, 배경을 나눠 개별 PNG와 PPTX로 저장하세요.</p></section>
+<section class="intro"><h1>PPTX를 <em>레이어별로</em> 분리하세요</h1><p>글자는 편집 가능한 글상자로, 본문 카드는 둥근 도형으로 분리하세요.</p></section>
 <div class="start">
 <section id="drop"><div class="dropInner">
 <svg width="112" height="99" viewBox="0 0 112 99" aria-hidden="true">
@@ -16,7 +16,7 @@
 </div></section>
 <section class="demo"><div class="art" id="art"><div id="planes"></div><div id="tags"></div></div><button class="ghost try" id="sample" data-ico="play">예제로 체험하기</button></section>
 </div>
-<div class="foot"><span data-ico="shield">파일은 서버로 전송되지 않으며 창을 닫으면 작업 내용이 사라집니다.</span></div>
+<div style="text-align:center;font-size:14px;margin:12px 0"><label><input style="width:16px;height:16px;vertical-align:middle;accent-color:#6947f6" id="ocr" type="checkbox" checked> 한글·영문 글자 인식 <small> (인식 모델 다운로드에 인터넷 필요)</small></label></div><div class="foot"><span data-ico="shield">파일은 서버로 전송되지 않으며 창을 닫으면 작업 내용이 사라집니다.</span></div>
 </main>
 <main id="editor" hidden>
 <div class="filebar"><div class="actions"><button class="ghost" id="new" data-ico="folder">새 파일</button><b id="name"></b></div><div class="actions"><button class="ghost" id="png" data-ico="image">PNG 저장</button><button class="primary" id="save" data-ico="download">PPTX 저장</button></div></div>
@@ -33,4 +33,4 @@
 </main>
 <dialog id="modal"><form method="dialog"><div class="dtop"><h2 id="dtitle"></h2><button class="icon" value="cancel" aria-label="닫기">✕</button></div><div id="content"></div><div id="opts"></div></form></dialog>
 <dialog id="busy"><div id="status"></div><progress id="bar" max="1"></progress></dialog><div role="status" id="toast" hidden></div>
-<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js"></script><script src="app.js"></script></body></html>
+<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js"></script><script src="ocr.js"></script><script src="precision.js"></script><script src="app.js"></script></body></html>

@@ -63,7 +63,7 @@ function load(f,ref){run(async()=>{
   if(guide)guide[i]=null;
  }}finally{await JiniOCR.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
- if(failure)modal('일부 글자 인식 실패',failure+'<p>글자 이미지를 선택한 뒤 글자 바꾸기로 문구를 입력하거나 다시 분리하세요.</p>',[['확인',()=>{}]]);
+ if(!failure&&src.length>1&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 글자 인식 실패',failure+'<p>글자 이미지를 선택한 뒤 글자 바꾸기로 문구를 입력하거나 다시 분리하세요.</p>',[['확인',()=>{}]]);
 })}
 function summary(s){let n=s.layers.filter(l=>l.type==='text'&&l.text).length;return n?'글상자 '+n+'개 · 인식 결과 확인 필요':'글자 미인식 · 이미지 확인 필요'}
 function enter(src,title){
@@ -169,7 +169,31 @@ $('apply').onclick=()=>run(async()=>{
 function download(b,n){let a=el('a');a.href=URL.createObjectURL(b);a.download=n;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 const png=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(Error('PNG를 생성할 수 없습니다.')),'image/png'));
 async function savePNG(c,n){download(await png(c),n)}
-$('save').onclick=()=>run(async()=>{
+function auditSlides(){
+ return slides.map((s,i)=>{
+  const live=s.layers.filter(l=>!l.hidden),txt=live.filter(l=>l.type==='text'&&l.text?.trim()).length;
+  const images=live.filter(l=>l.type==='object').length,panels=live.filter(l=>l.type==='panel').length;
+  let notes=[];
+  if(!txt)notes.push('글상자 없음');
+  if(!images&&!panels)notes.push('분리 그림·도형 없음');
+  if(live.some(l=>l.type==='text'&&!l.text))notes.push('이미지 글자 남음');
+  if(s.warnings?.length)notes.push('표시 누락 가능');
+  return {i,txt,images,panels,warn:notes.join(' · ')}
+ })
+}
+function reviewSlides(saving){
+ const list=auditSlides(),bad=list.filter(l=>l.warn);
+ if(saving&&!bad.length)return exportPpt();
+ modal('전체 '+list.length+'장 검수','<p>글상자가 있는 슬라이드 <b>'+list.filter(l=>l.txt).length+' / '+list.length+'장</b> · 확인 필요 '+bad.length+'장</p><p>아래에서 슬라이드를 선택해 확인하세요. 자동 검사는 표시 중인 개체 수를 세며 오탈자와 윤곽은 직접 확인해야 합니다.</p><div id="auditList" style="max-height:45vh;overflow:auto"></div>',[['닫기',()=>{}],[bad.length?'현재 상태로 저장':'PPTX 저장',exportPpt]]);
+ for(let item of list){
+  let button=btn((item.i+1)+'장　글상자 '+item.txt+' · 그림 '+item.images+' · 도형 '+item.panels+(item.warn?'　'+item.warn:''),()=>{$('modal').close();select(item.i)});
+  button.style.cssText='display:block;text-align:left;width:100%;height:auto;white-space:normal;line-height:1.6;padding:8px;color:'+(item.warn?'#a63d14':'#272445');
+  $('auditList').append(button)
+ }
+}
+$('review').onclick=()=>reviewSlides(false);
+$('save').onclick=()=>reviewSlides(true);
+const exportPpt=()=>run(async()=>{
  if(slides.some(s=>s.layers.every(l=>l.hidden)))throw Error('레이어가 모두 숨겨진 슬라이드가 있습니다.');
  progress('PPTX 생성 중');await frame();let file=await Office.write(slides,(n,m)=>progress('PPTX 저장  '+n+' / '+m,n/m));download(file,safe(base)+'_레이어.pptx')
 });

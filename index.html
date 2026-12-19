@@ -1,0 +1,36 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>지니 매직레이어 · PPTX 레이어 분리</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><a class="brand" href="#" id="home"><svg viewBox="0 0 40 40" width="37" height="37" fill="#6947f6"><path d="M2 27L20 36L38 27V31L20 40L2 31Z" opacity=".42"/><path d="M2 19L20 28L38 19V24L20 33L2 24Z" opacity=".74"/><path d="M1 13L20 3L39 13L20 23Z"/><path d="M31 0Q31 7 24 7Q31 7 31 14Q31 7 38 7Q31 7 31 0" stroke="white" stroke-width="2" paint-order="stroke"/></svg>지니 매직레이어</a><div class="actions"><span class="privacy" data-ico="lock">내 기기에서만 처리</span><button class="ghost" data-ico="help" id="help">사용 방법</button></div></header>
+<input type="file" id="upload" hidden accept=".pptx" multiple><input type="file" id="ref" hidden accept=".pptx">
+<main id="welcome">
+<section class="intro"><h1>PPTX를 <em>레이어별로</em> 분리하세요</h1><p>슬라이드의 글자와 그림, 배경을 나눠 개별 PNG와 PPTX로 저장하세요.</p></section>
+<div class="start">
+<section id="drop"><div class="dropInner">
+<svg width="112" height="99" viewBox="0 0 112 99" aria-hidden="true">
+<defs><linearGradient id="doc" x2=".7" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#eae6ff"/></linearGradient><linearGradient id="coral" x2=".9" y2="1"><stop stop-color="#ff9765"/><stop offset="1" stop-color="#ed4c28"/></linearGradient></defs>
+<g transform="rotate(10 60 50)"><rect x="32" y="11" rx="9" width="62" height="79" fill="#c8bcff" stroke="#a491ff"/></g><g transform="rotate(-6 53 50)"><path d="M30 5H68L86 23V81Q86 90 76 90H30Q20 90 20 80V15Q20 5 30 5Z" stroke="#b9a8fc" stroke-width="1.5" fill="url(#doc)"/><path d="M68 5V17Q68 23 74 23H86" fill="#c1b3f9"/><circle cx="56" cy="46" r="16" fill="#f78a61"/><path d="M55 28V47H74" fill="#ffbd94" stroke="#fff" stroke-width="2"/><path stroke="#b6a5f8" stroke-width="4" stroke-linecap="round" d="M40 71H71M40 78H60"/></g>
+<rect x="9" y="39" width="40" height="40" rx="8" fill="url(#coral)"/><text x="29" y="69" font-family="Arial" font-weight="bold" font-size="28" text-anchor="middle" fill="white">P</text></svg>
+<h2>여기에 PPTX 파일을 놓으세요</h2><p>또는 기기에서 파일을 선택하세요</p>
+<button class="primary big" id="choose" data-ico="upload">PPTX 파일 선택</button>
+<button class="link" id="attach" data-ico="plus">분리 참고본 추가 <span>(선택)</span></button>
+</div></section>
+<section class="demo"><div class="art" id="art"><div id="planes"></div><div id="tags"></div></div><button class="ghost try" id="sample" data-ico="play">예제로 체험하기</button></section>
+</div>
+<div class="foot"><span data-ico="shield">파일은 서버로 전송되지 않으며 창을 닫으면 작업 내용이 사라집니다.</span></div>
+</main>
+<main id="editor" hidden>
+<div class="filebar"><div class="actions"><button class="ghost" id="new" data-ico="folder">새 파일</button><b id="name"></b></div><div class="actions"><button class="ghost" id="png" data-ico="image">PNG 저장</button><button class="primary" id="save" data-ico="download">PPTX 저장</button></div></div>
+<div class="layout">
+<aside class="thumbs"><h3>슬라이드 <span id="count"></span></h3><div id="slides"></div></aside>
+<section class="work">
+<div class="tools"><div class="actions group"><button id="result">분리 결과</button><button id="orig">원본</button><button id="bg">배경만</button></div><div class="actions"><button class="icon" data-ico="undo" id="undo" title="실행 취소"></button><button class="icon" id="out" title="축소">−</button><span id="zoom">100%</span><button class="icon" id="in" title="확대">＋</button></div></div>
+<div class="stage"><div id="wrap"><canvas id="board"></canvas></div></div>
+<div id="info"></div><div id="cutTools" hidden><span id="cutGuide"></span><button id="back">한 점 취소</button><button id="cancel">취소</button><button class="primary" id="apply">분리 적용</button></div>
+<div class="bottom"><button class="ghost" id="rerun" data-ico="wand">다시 분리</button><button class="ghost" id="cut" data-ico="cut">영역 분리</button><button class="ghost" id="clean" data-ico="paint">배경 설정</button></div>
+</section>
+<aside class="list"><h3>레이어 <span id="num"></span><button class="icon" data-ico="eye" id="show" title="모두 표시"></button></h3><div id="layers"></div><div id="properties"></div></aside>
+</div>
+</main>
+<dialog id="modal"><form method="dialog"><div class="dtop"><h2 id="dtitle"></h2><button class="icon" value="cancel" aria-label="닫기">✕</button></div><div id="content"></div><div id="opts"></div></form></dialog>
+<dialog id="busy"><div id="status"></div><progress id="bar" max="1"></progress></dialog><div role="status" id="toast" hidden></div>
+<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js"></script><script src="app.js"></script></body></html>

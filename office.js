@@ -68,7 +68,7 @@ function nativeShape(l,id,X,Y,scaleX,scaleY){
   for(const par of para){
     xml+='<a:p><a:pPr algn="'+align(par.align||data.align)+'" marL="'+Math.round((par.margin||0)*emX)+'">';
     for(const key of ['lnSpc','spcBef','spcAft']){
-      const prop=par[key];
+      const prop=par[key]??(key==='lnSpc'&&fmt.lineHeight?{px:fmt.lineHeight}:null);
       if(prop!=null)xml+='<a:'+key+'>'+(prop.pct!=null?'<a:spcPct val="'+Math.round(prop.pct)+'"/>':'<a:spcPts val="'+Math.max(0,Math.round(prop.px*szUnit))+'"/>')+'</a:'+key+'>';
       else if(key!=='lnSpc')xml+='<a:'+key+'><a:spcPts val="0"/></a:'+key+'>';
     }

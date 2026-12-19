@@ -187,7 +187,7 @@ async function split(s,rows,extra){
     if(seam){let z=round((seam-b.x)/b.w*b.text.length);t.runs=[{text:b.text.slice(0,z),color:left.color},{text:b.text.slice(z),color:right.color}]}
    }
   }
-  return textLayer(t)
+  return {...textLayer(t),confidence:b.confidence,needsReview:b.confidence<72||/[가-힣][A-Za-z]{2}|[A-Za-z]{2}[가-힣]/.test(b.text)}
  });
  let objects=extra?.art||[];
  if(!extra&&cards.length){

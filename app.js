@@ -15,7 +15,7 @@ function progress(text,n=0){$('status').textContent=text;$('bar').value=n;if(!$(
 $('busy').oncancel=e=>e.preventDefault();
 async function run(fn){try{await fn()}catch(e){console.error(e);msg(e.message||'작업을 완료하지 못했습니다.')}finally{$('busy').close()}}
 function modal(t,html,opts=[]){$('dtitle').textContent=t;$('content').innerHTML=html;$('opts').replaceChildren(...opts.map(([t,f],i)=>btn(t,()=>{$('modal').close();f()},i===opts.length-1?'primary':'ghost')));$('modal').showModal()}
-$('help').onclick=()=>modal('사용 방법','<p><b>1. 원본 열기</b><br>원본 PPTX 한 개를 선택하세요. 같은 슬라이드의 분리본이 있다면 먼저 ‘분리 참고본 추가’를 눌러 주세요. 두 파일을 함께 놓을 수도 있습니다.</p><p><b>2. 경계 확인</b><br>레이어 옆의 눈 아이콘으로 결과를 확인하세요. 평면 사진은 색과 윤곽으로 추정하므로 겹친 개체가 섞이거나 가려진 부분이 흐릴 수 있습니다. ‘영역 분리’에서 직접 수정할 수 있습니다.</p><p><b>3. 편집과 저장</b><br>개체를 끌어 이동하고 텍스트를 바꾸거나 크기를 줄일 수 있습니다. 글상자와 본문 도형은 PowerPoint에서 편집할 수 있습니다. 그림은 투명 PNG로 저장됩니다. OCR 오탈자를 검토하고 ‘글자 이미지’는 글자 바꾸기로 문구를 입력하세요.</p><p>일부 차트·SmartArt·복잡한 도형은 원본과 다를 수 있습니다. 그림 한 장으로 저장된 슬라이드가 가장 안정적입니다.</p><p>서체 안내　<a href="https://noonnu.cc/font_page/34" target="_blank" rel="noopener">본고딕</a> · <a href="https://noonnu.cc/font_page/35" target="_blank" rel="noopener">본명조</a> · <a href="fonts/OFL.txt" target="_blank">OFL</a></p>',[['확인',()=>{}]]);
+$('help').onclick=()=>modal('사용 방법','<p><b>1. 원본 열기</b><br>원본 PPTX 한 개를 선택하세요. 같은 슬라이드의 분리본이 있다면 먼저 ‘분리 참고본 추가’를 눌러 주세요. 두 파일을 함께 놓을 수도 있습니다.</p><p><b>2. 경계 확인</b><br>레이어 옆의 눈 아이콘으로 결과를 확인하세요. 평면 사진은 색과 윤곽으로 추정하므로 겹친 개체가 섞이거나 가려진 부분이 흐릴 수 있습니다. ‘영역 분리’에서 직접 수정할 수 있습니다.</p><p><b>3. 편집과 저장</b><br>개체를 끌어 이동하고 텍스트를 바꾸거나 크기를 줄일 수 있습니다. 슬라이드 전체를 먼저 읽고 작은 글자를 확대 검사합니다. 이어지는 문장은 문단으로 묶습니다. 영역 분리에서 ‘글자 영역 다시 읽기’를 선택하면 두 모서리로 범위를 지정할 수 있습니다. 글상자와 본문 도형은 PowerPoint에서 편집할 수 있습니다. 그림은 투명 PNG로 저장됩니다. OCR 오탈자를 검토하고 ‘글자 이미지’는 글자 바꾸기로 문구를 입력하세요.</p><p>일부 차트·SmartArt·복잡한 도형은 원본과 다를 수 있습니다. 그림 한 장으로 저장된 슬라이드가 가장 안정적입니다.</p><p>서체 안내　<a href="https://noonnu.cc/font_page/34" target="_blank" rel="noopener">본고딕</a> · <a href="https://noonnu.cc/font_page/35" target="_blank" rel="noopener">본명조</a> · <a href="fonts/OFL.txt" target="_blank">OFL</a></p>',[['확인',()=>{}]]);
 function home(e){e?.preventDefault();if(!slides.length)return;modal('새 파일을 여시겠어요?','현재 작업은 사라집니다. 필요한 결과를 먼저 저장해 주세요.',[['취소',()=>{}],['새 파일',()=>{slides=[];setRef();$('editor').hidden=true;$('welcome').hidden=false;$('layers').replaceChildren();$('slides').replaceChildren();$('properties').replaceChildren();tool=null;window.scrollTo(0,0)}]])}
 $('home').onclick=$('new').onclick=home;
 function setRef(f){refFile=f;$('attach').innerHTML=f?'':icon('plus')+'분리 참고본 추가 <span>(선택)</span>';if(f)$('attach').textContent='참고본  '+f.name+'  ✕'}
@@ -33,6 +33,42 @@ function openFiles(files){
  }
  load(files[0],refFile);
 }
+async function finishOCR(s,rows,status){
+ const layers=await Precise.split(s,rows),src=s.original.getContext('2d').getImageData(0,0,s.w,s.h).data;
+ let n=0;
+ for(let i=0;i<layers.length;i++){
+  const l=layers[i];if(l.type!=='text'||l.text||l.w<l.h*2||l.w<38||l.h<7||l.h>s.h*.13||n>=16)continue;
+  status('남은 글자 이미지 확인 · '+(++n));
+  const scale=Math.min(4,46/l.h),W=Math.round(l.w*scale),H=Math.round(l.h*scale);
+  const c=make(W+36,H+28),q=c.getContext('2d');
+  q.fillStyle='#fff';q.fillRect(0,0,c.width,c.height);
+  let ink=Precise.style(src,s.w,s.h,{...l,text:'글'});
+  q.filter=(parseInt(ink.color.slice(1,3),16)>155?'invert(1) ':'')+'grayscale(1) contrast(160%)';
+  q.drawImage(s.original,l.x,l.y,l.w,l.h,18,14,W,H);
+  let result;try{result=await JiniOCR.read(c,7)}catch{break}
+  if(result.length!==1)continue;
+  const r=result[0],count=r.text.replace(/[^가-힣0-9A-Za-z]/g,'').length;
+  if(r.confidence<72||count<2||r.w<W*.64||r.h<H*.4||count*l.h<l.w*.58||!/[가-힣0-9]/.test(r.text)&&r.confidence<90)continue;
+  layers[i]={...Precise.textLayer({...ink,x:l.x,y:l.y,w:l.w,h:l.h,text:r.text}),needsReview:true,confidence:r.confidence}
+ }
+ return JiniParagraph.merge(layers)
+}
+async function readImages(s,status){
+ const rows=await JiniOCR.recognize(s.original,status),newLayers=[];
+ const im=s.original.getContext('2d').getImageData(0,0,s.w,s.h).data;
+ for(const l of s.layers){
+  if(l.type!=='text'||l.text||l.hidden){newLayers.push(l);continue}
+  let matches=rows.filter(r=>r.x+r.w/2>=l.x&&r.x+r.w/2<=l.x+l.w&&r.y+r.h/2>=l.y&&r.y+r.h/2<=l.y+l.h&&r.w<=1.25*l.w);
+  if(!matches.length){
+   let c=make(Math.ceil(l.w*2)+24,Math.ceil(l.h*2)+24),q=c.getContext('2d');
+   q.fillStyle='#fff';q.fillRect(0,0,c.width,c.height);q.drawImage(s.original,l.x,l.y,l.w,l.h,12,12,c.width-24,c.height-24);
+   matches=(await JiniOCR.recognize(c,status,true)).map(r=>({...r,x:Math.round(l.x+(r.x-12)/2),y:Math.round(l.y+(r.y-12)/2),w:Math.round(r.w/2),h:Math.round(r.h/2)}));
+  }
+  if(!matches.length){newLayers.push(l);continue}
+  for(const m of matches)newLayers.push({...Precise.textLayer({...Precise.style(im,s.w,s.h,m),...m}),confidence:m.confidence,needsReview:true})
+ }
+ return JiniParagraph.merge(newLayers)
+}
 function load(f,ref){run(async()=>{
  progress('슬라이드를 이미지로 변환하는 중');await frame();
  let src=await Office.read(f,(n,m)=>progress('원본 변환  '+n+' / '+m,.2*n/m));
@@ -44,7 +80,7 @@ function load(f,ref){run(async()=>{
   if(best>32)throw Error('참고본과 비슷한 슬라이드를 찾지 못했습니다.');
   guide=Object.assign([],{[scores.indexOf(best)]:guide[0]});
  }
- let failure='';
+ let failure='',failed=[];
  try{for(const [i,s] of src.entries()){
   const status=(a='')=>progress('레이어 분리  '+(i+1)+' / '+src.length+' '+a,.37+.62*i/src.length);
   status();await frame();s.method='원본 개체';
@@ -54,16 +90,20 @@ function load(f,ref){run(async()=>{
    s.layers=ref.layers.map(l=>({...l,x:l.x*rx,y:l.y*ry,w:l.w*rx,h:l.h*ry}));s.method='참고본 글상자·도형';
   }else if(s.flat){
    let rows=[];
-   if($('ocr').checked&&!failure)try{rows=await JiniOCR.recognize(s.original,status)}catch(e){failure=e.message}
+   if($('ocr').checked)try{rows=await JiniOCR.recognize(s.original,status)}catch(e){failure=e.message==='Failed to fetch'?'사이트의 인식 데이터를 불러오지 못했습니다. 네트워크 연결을 확인하고 다시 시도하세요.':e.message;failed.push(i+1);s.method='OCR 실패 · 원본 유지';continue}
+   if($('ocr').checked&&!rows.length){s.method='미인식 · 원본 유지';continue}
    status('윤곽과 배경 복원 중');
-   s.layers=await Precise.split(s,rows);
+   s.layers=$('ocr').checked?await finishOCR(s,rows,status):await Precise.split(s,rows);
    if(ref&&!ref.flat&&ref.layers.length>1&&!rows.length&&!s.layers.some(l=>l.type==='panel'))s.layers=match(s,ref);
-   s.method=summary(s);
+   s.method=summary(s);s.ocr=true;
+  }else if($('ocr').checked&&s.layers.some(l=>l.type==='text'&&!l.text)){
+   try{s.layers=await readImages(s,status);s.method=summary(s);s.ocr=true}catch(e){failed.push(i+1);failure=e.message==='Failed to fetch'?'사이트의 인식 데이터를 불러오지 못했습니다. 네트워크 연결을 확인하고 다시 시도하세요.':e.message}
   }
   if(guide)guide[i]=null;
  }}finally{await JiniOCR.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
- if(!failure&&src.length>1&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 글자 인식 실패',failure+'<p>글자 이미지를 선택한 뒤 글자 바꾸기로 문구를 입력하거나 다시 분리하세요.</p>',[['확인',()=>{}]]);
+ if(!failure&&src.length>1&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 글자 인식 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
+ if(failure)$('failureInfo').textContent=failure;
 })}
 function summary(s){let n=s.layers.filter(l=>l.type==='text'&&l.text).length;return n?'글상자 '+n+'개 · 인식 결과 확인 필요':'글자 미인식 · 이미지 확인 필요'}
 function enter(src,title){
@@ -89,7 +129,7 @@ function draw(){
  let l=L(),k=s.w/Math.max(150,board.clientWidth);
  if(view==='result'&&l&&!l.hidden){
   g.save();g.lineWidth=1.6*k;g.strokeStyle='#8050ff';g.setLineDash([6*k,4*k]);g.strokeRect(l.x,l.y,l.w,l.h);g.setLineDash([]);
-  if(tool&&points.length){g.beginPath();for(let p of points)g.lineTo(p.x,p.y);g.closePath();g.fillStyle='#7966ff33';g.fill();g.stroke();for(let p of points){g.beginPath();g.arc(p.x,p.y,3*k,0,7);g.fillStyle='#fff';g.fill();g.stroke()}}
+  if(tool==='ocr'&&points.length===2){g.fillStyle='#7966ff33';g.fillRect(points[0].x,points[0].y,points[1].x-points[0].x,points[1].y-points[0].y)}if(tool&&points.length){g.beginPath();for(let p of points)g.lineTo(p.x,p.y);g.closePath();g.fillStyle='#7966ff33';g.fill();g.stroke();for(let p of points){g.beginPath();g.arc(p.x,p.y,3*k,0,7);g.fillStyle='#fff';g.fill();g.stroke()}}
   g.restore()
  }
 }
@@ -101,7 +141,7 @@ function refresh(){
  for(let i=s.layers.length-1;i>=0;i--){
   const l=s.layers[i],row=el('div','','row'+(i===pick?' active':'')+(l.hidden?' off':'')),b=btn('',()=>{pick=i;view='result';tool=null;refresh()},'');
   let c=make(92,68),k=Math.min(92/l.canvas.width,68/l.canvas.height);c.className='small';c.getContext('2d').drawImage(l.canvas,(92-l.canvas.width*k)/2,(68-l.canvas.height*k)/2,l.canvas.width*k,l.canvas.height*k);
-  b.append(c,el('span',l.type==='background'?'배경':typ(l)+' · '+l.name));b.title=l.name;
+  b.append(c,el('span',l.type==='background'?'배경':(l.needsReview?'⚠ ':'')+typ(l)+' · '+l.name));b.title=l.name;
   let eye=btn('',()=>{remember();l.hidden=!l.hidden;view='result';tool=null;refresh()},'icon');eye.innerHTML=icon(l.hidden?'off':'eye');eye.title=l.hidden?'표시':'숨기기';row.append(b,eye);$('layers').append(row);
  }
  props();fit();draw();info();
@@ -112,7 +152,7 @@ $('show').onclick=()=>{remember();S().layers.forEach(l=>l.hidden=false);view='re
 function pos(e){let r=board.getBoundingClientRect();return {x:Math.round((e.clientX-r.left)*board.width/r.width),y:Math.round((e.clientY-r.top)*board.height/r.height)}}
 board.onpointerdown=e=>{
  if(view!=='result')return;let p=pos(e),s=S();
- if(tool){let l=L();if(p.x<l.x||p.x>l.x+l.w||p.y<l.y||p.y>l.y+l.h)return msg('선택한 레이어 안쪽을 찍어 주세요.');points.push(p);draw();return}
+ if(tool){let l=L();if(tool==='ocr'&&points.length>=2)points=[];if(p.x<l.x||p.x>l.x+l.w||p.y<l.y||p.y>l.y+l.h)return msg('선택한 레이어 안쪽을 찍어 주세요.');points.push(p);draw();return}
  pick=s.layers.findLastIndex(l=>!l.hidden&&l.type!=='background'&&p.x>=l.x&&p.x<l.x+l.w&&p.y>=l.y&&p.y<l.y+l.h&&l.canvas.getContext('2d').getImageData(Math.floor((p.x-l.x)*l.canvas.width/l.w),Math.floor((p.y-l.y)*l.canvas.height/l.h),1,1).data[3]>20);
  if(L()){drag={p,x:L().x,y:L().y};board.setPointerCapture(e.pointerId)}
  refresh();$('layers').querySelector('.active')?.scrollIntoView({block:'nearest'})
@@ -130,7 +170,41 @@ function props(){
  let b=btn(name,()=>{remember();let a=S().layers;a.splice(pick,1);pick+=d;a.splice(pick,0,l);refresh()});b.disabled=pick+d>=S().layers.length||pick+d<1;row.append(b)}p.append(row);
  }
  let r=el('div','','actions');if(l.type==='text')r.append(btn('글자 바꾸기',()=>edit(l)));
+ if(!l.hidden&&l.type==='text')r.append(btn('다시 읽기',()=>run(()=>readArea(l,false))));
+ if(!l.hidden&&l.type!=='panel'&&!l.text)r.append(btn('영역 OCR',()=>region(l)));
  r.append(btn('PNG 저장',()=>savePNG(l.canvas,safe(l.name)+'.png')));p.append(r)
+}
+function region(l){
+ view='result';tool='ocr';points=[];$('cutGuide').textContent='글자 영역의 왼쪽 위와 오른쪽 아래를 찍으세요.';refresh()
+}
+async function readArea(l,partial){
+ const s=S(),target=pick;
+ let x=partial?Math.min(...points.map(p=>p.x)):l.x,y=partial?Math.min(...points.map(p=>p.y)):l.y;
+ let w=partial?Math.abs(points[0].x-points[1].x):l.w,h=partial?Math.abs(points[0].y-points[1].y):l.h;
+ if(w<4||h<4)throw Error('영역을 조금 더 크게 잡아주세요.');
+ let scale=Math.min(3,1900/w,1100/h),c=make(Math.round(w*scale)+36,Math.round(h*scale)+36),g=c.getContext('2d');
+ g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
+ const src=s.original;
+ g.drawImage(src,x,y,w,h,18,18,c.width-36,c.height-36);
+ let rows;
+ try{rows=await JiniOCR.recognize(c,m=>progress(m),true)}finally{await JiniOCR.stop()}
+ const ink=Precise.style(src.getContext('2d').getImageData(0,0,s.w,s.h).data,s.w,s.h,{x:Math.max(0,Math.floor(x)),y:Math.max(0,Math.floor(y)),w:Math.ceil(w),h:Math.ceil(h),text:'글'});
+ modal('글자 확인','<p>원본에서 다시 읽었습니다. 잘못 인식한 글자는 고쳐 주세요. 적용하면 한 글상자로 묶입니다.</p><textarea rows="5" id="readTxt" style="width:100%"></textarea>',[['취소',()=>{}],['글상자 적용',()=>{
+  const text=$('readTxt').value.trim();if(!text)return msg('글자가 없어 기존 내용을 유지합니다.');
+  const lines=text.split('\n'),lh=h/lines.length,parts=lines.map((str,j)=>Precise.textLayer({text:str,x,y:y+j*lh,w,h:lh,size:lh*.92,color:ink.color,weight:ink.weight}));
+  let out=make(Math.ceil(w*2),Math.ceil(h*2)),q=out.getContext('2d');
+  for(let j=0;j<parts.length;j++)q.drawImage(parts[j].canvas,0,2*j*lh,w*2,2*lh);
+  let u={type:'text',name:text.slice(0,32),text,canvas:out,x,y,w,h,format:{size:Math.min(...parts.map(b=>b.format.size)),family:'JiniSans',color:ink.color,weight:ink.weight,lineHeight:lh,baseW:w,baseH:h}};
+  remember();
+  if(!partial)s.layers[target]=u;
+  else{
+   let a=l.canvas.width/l.w,b=l.canvas.height/l.h;
+   l.canvas=Precise.cleanBase(l.canvas,[],[{x:(x-l.x)*a,y:(y-l.y)*b,w:w*a,h:h*b,pad:0}]).canvas;
+   pick=s.layers.push(u)-1
+  }
+  tool=null;points=[];view='result';refresh()
+ }]]);
+ $('readTxt').value=rows.map(r=>r.text).join('\n');$('readTxt').focus()
 }
 function edit(l){
  modal('글자 바꾸기','<textarea id="txt" rows="3" placeholder="새 문구를 입력하세요"></textarea><select id="face"><option value="JiniSans">본고딕</option><option value="JiniSerif">본명조</option></select><p>색상 <input type="color" id="col" value="#202039">　굵기 <input type="range" min="300" max="900" value="650" id="bold"></p>PowerPoint 글상자로 저장합니다. 기울어진 글자는 수평으로 바뀝니다.',[['취소',()=>{}],['교체',()=>{
@@ -138,16 +212,18 @@ function edit(l){
  let c=make(l.w*2,l.h*2),q=c.getContext('2d'),family=$('face').value,weight=+$('bold').value,px=JiniFonts.fit(q,t,c.width,c.height,{family,weight,scale:.97});
  q.font=weight+' '+px+'px '+family;q.textAlign='center';q.textBaseline='middle';q.fillStyle=$('col').value;
  let lines=t.split('\n');lines.forEach((line,i)=>q.fillText(line,c.width/2,c.height/2+(i-(lines.length-1)/2)*1.2*px,c.width));
- remember();l.canvas=c;l.name=t.slice(0,36);l.text=t;l.format={family,weight,color:$('col').value,size:px/2,baseW:l.w,baseH:l.h};delete l.native;refresh()
+ remember();l.canvas=c;l.name=t.slice(0,36);l.text=t;l.format={family,weight,color:$('col').value,size:px/2,baseW:l.w,baseH:l.h};delete l.native;l.needsReview=false;refresh()
  }]]);$('txt').value=l.text||'';if(l.format){$('col').value=l.format.color;$('bold').value=l.format.weight;$('face').value=l.format.family}$('txt').focus()
 }
 $('clean').onclick=()=>modal('배경 설정','<p>선택한 슬라이드의 배경만 변경합니다. 단색을 선택하면 배경에 남은 흔적도 함께 사라집니다.</p><p>단색　<input id="solid" type="color" value="#ffffff"></p>',[['원래 배경',()=>{remember();S().layers[0]={...S().initial[0]};pick=0;view='result';refresh()}],['투명',()=>setBg()],['단색 적용',()=>setBg($('solid').value)]]);
 function setBg(color){let s=S(),c=make(s.w,s.h),ctx=c.getContext('2d');if(color){ctx.fillStyle=color;ctx.fillRect(0,0,s.w,s.h)}
  remember();s.layers[0]={type:'background',name:'배경',x:0,y:0,w:s.w,h:s.h,canvas:c};pick=0;view='result';refresh()}
-$('rerun').onclick=()=>modal('현재 슬라이드 다시 분리','<p>원본 이미지에서 글자·본문 도형·그림을 다시 찾습니다. 편집 내용은 실행 취소로 되돌릴 수 있습니다.</p><label><input type="checkbox" id="retry" checked> 글자 인식 (인터넷 필요)</label>',[['취소',()=>{}],['다시 분리',()=>run(async()=>{
+$('rerun').onclick=()=>modal('현재 슬라이드 다시 인식','<p>원본 이미지에서 글자·본문 도형·그림을 다시 찾습니다. 편집 내용은 실행 취소로 되돌릴 수 있습니다.</p><label><input type="checkbox" id="retry" checked> 전체 인식 후 누락 영역 확대 검사</label>',[['취소',()=>{}],['다시 분리',()=>run(async()=>{
  const s=S();progress('경계 분석 중');await frame();try{
+ if(!s.flat&&$('retry').checked&&s.layers.some(l=>l.type==='text'&&!l.text)){
+ let next=await readImages(s,m=>progress(m));remember();s.layers=next;s.method=summary(s);s.ocr=true;pick=-1;refresh();return}
  let rows=$('retry').checked?await JiniOCR.recognize(s.original,m=>progress(m)):[];
- let layers=await Precise.split(s,rows);remember();s.layers=layers;s.method=summary(s);pick=-1;view='result';tool=null;refresh()
+ if($('retry').checked&&!rows.length)throw Error('인식한 텍스트가 없어 현재 상태를 유지했습니다. 영역을 지정해 다시 시도하세요.');let layers=$('retry').checked?await finishOCR(s,rows,m=>progress(m)):await Precise.split(s,rows);remember();s.layers=layers;s.method=summary(s);pick=-1;view='result';tool=null;refresh()
  }finally{await JiniOCR.stop()}
 })]]);
 $('cut').onclick=()=>{
@@ -155,10 +231,14 @@ $('cut').onclick=()=>{
  if(L().hidden)return msg('숨긴 레이어를 먼저 표시하세요.');
  modal('영역 분리','<p id="target"></p><p>선택한 레이어에서 대상 둘레를 따라 점을 찍고 분리 적용을 누르세요. 첫 점과 마지막 점은 자동으로 연결됩니다.</p>');
  $('target').textContent='대상 레이어　'+L().name;
- for(let [id,t] of [['smart','개체 테두리 자동 맞춤'],['polygon','그린 모양 그대로 분리'],['text','선택 영역의 글자만 분리']])$('content').append(btn(t,()=>{$('modal').close();view='result';tool=id;points=[];$('cutGuide').textContent=t+' · 3점 이상 지정';refresh()}))
+ for(let [id,t] of [['ocr','글자 영역 다시 읽기'],['smart','개체 테두리 자동 맞춤'],['polygon','그린 모양 그대로 분리'],['text','선택 영역의 글자만 분리']])$('content').append(btn(t,()=>{$('modal').close();view='result';if(id==='ocr')return region(L());tool=id;points=[];$('cutGuide').textContent=t+' · 3점 이상 지정';refresh()}))
 };
 $('back').onclick=()=>{points.pop();draw()};$('cancel').onclick=()=>{tool=null;refresh()};
 $('apply').onclick=()=>run(async()=>{
+ if(tool==='ocr'){
+   if(points.length!==2)throw Error('사각형의 대각선 두 모서리를 지정하세요.');
+   return readArea(L(),true)
+ }
  if(points.length<3)throw Error('세 점 이상 찍어 주세요.');
  let l=L(),rx=l.canvas.width/l.w,ry=l.canvas.height/l.h;
  progress('테두리와 배경을 보정하는 중');await frame();
@@ -174,7 +254,7 @@ function auditSlides(){
   const live=s.layers.filter(l=>!l.hidden),txt=live.filter(l=>l.type==='text'&&l.text?.trim()).length;
   const images=live.filter(l=>l.type==='object').length,panels=live.filter(l=>l.type==='panel').length;
   let notes=[];
-  if(!txt)notes.push('글상자 없음');
+  if(live.some(l=>l.needsReview))notes.push('인식 확인 필요');else if(s.ocr)notes.push('자동 인식 검토');if(!txt)notes.push('글상자 없음');
   if(!images&&!panels)notes.push('분리 그림·도형 없음');
   if(live.some(l=>l.type==='text'&&!l.text))notes.push('이미지 글자 남음');
   if(s.warnings?.length)notes.push('표시 누락 가능');

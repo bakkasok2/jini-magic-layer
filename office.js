@@ -577,7 +577,7 @@ async function render(doc,path,emuW,emuH){
         ctx.drawImage(layer.canvas,layer.x,layer.y);layer.canvas.width=1;
         if(sourcePNG&&!bgFill&&Math.abs(dw-w)<.01&&Math.abs(dh-h)<.01)rememberPicture(layers[0],sourcePNG,box);
       }else{
-        const item={...layer,name:title,type:desc==='JiniLayer:text'?'text':'object',box};
+        const taggedBg=desc==='JiniLayer:background';if(taggedBg&&layers.length===1&&!bgFill)layers.shift();const item={...layer,name:title,type:taggedBg?'background':desc==='JiniLayer:text'?'text':'object',box};
         const geo=first(prop,'prstGeom');
         if(!blip&&attr(geo,'prst')==='roundRect'&&typeof f==='string'&&(!stroke||typeof stroke==='string')){
           const rounded=Number(attr(inside(geo,'gd'),'fmla','val 16667').split(' ').pop()),fillInfo=inkParts(f);

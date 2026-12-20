@@ -1,9 +1,9 @@
-<!doctype html><html lang="ko"><head><link rel="icon" href="data:,"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>지니 매직레이어 · PPTX 레이어 분리</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css?v=61"></head>
+<!doctype html><html lang="ko"><head><link rel="icon" href="data:,"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>지니 매직레이어 · PPTX 텍스트 분리</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css?v=61"></head>
 <body>
 <header><a class="brand" href="#" id="home"><svg viewBox="0 0 40 40" width="37" height="37" fill="#6947f6"><path d="M2 27L20 36L38 27V31L20 40L2 31Z" opacity=".42"/><path d="M2 19L20 28L38 19V24L20 33L2 24Z" opacity=".74"/><path d="M1 13L20 3L39 13L20 23Z"/><path d="M31 0Q31 7 24 7Q31 7 31 14Q31 7 38 7Q31 7 31 0" stroke="white" stroke-width="2" paint-order="stroke"/></svg>지니 매직레이어</a><div class="actions"><span class="privacy" data-ico="lock">내 기기에서만 처리</span><button class="ghost" data-ico="help" id="help">사용 방법</button></div></header>
 <input type="file" id="upload" hidden accept=".pptx" multiple><input type="file" id="ref" hidden accept=".pptx">
 <main id="welcome">
-<section class="intro"><h1>PPTX를 <em>레이어별로</em> 분리하세요</h1><p>글자는 편집 가능한 글상자로, 본문 카드는 둥근 도형으로 분리하세요.</p></section>
+<section class="intro"><h1>PPTX에서 <em>글자만</em> 분리하세요</h1><p>이미지에 있는 글자를 지우고 같은 위치에 편집 가능한 글상자를 만듭니다.</p></section>
 <div class="start">
 <section id="drop"><div class="dropInner">
 <svg width="112" height="99" viewBox="0 0 112 99" aria-hidden="true">
@@ -16,7 +16,7 @@
 </div></section>
 <section class="demo"><div class="art" id="art"><div id="planes"></div><div id="tags"></div></div><button class="ghost try" id="sample" data-ico="play">예제로 체험하기</button></section>
 </div>
-<div style="text-align:center;font-size:14px;margin:12px 0"><label><input style="width:16px;height:16px;vertical-align:middle;accent-color:#6947f6" id="ocr" type="checkbox" checked> 한글·영문 글자 인식 <small> (이 사이트에서 모델을 불러와 기기에서 처리)</small></label></div><div class="foot"><span data-ico="shield">파일은 서버로 전송되지 않으며 창을 닫으면 작업 내용이 사라집니다.</span></div>
+<div style="text-align:center;font-size:14px;margin:12px 0"><label><input style="width:16px;height:16px;vertical-align:middle;accent-color:#6947f6" id="ocr" type="checkbox" checked> 한글·영문 글자 인식 <small></small></label>　<label><input type="checkbox" id="mixed"> 기존 글상자가 있는 장도 이미지 속 글자 인식</label></div><div class="foot"><span data-ico="shield">파일은 서버로 전송되지 않으며 창을 닫으면 작업 내용이 사라집니다.</span></div>
 </main>
 <main id="editor" hidden>
 <div class="filebar"><div class="actions"><button class="ghost" id="new" data-ico="folder">새 파일</button><b id="name"></b></div><div class="actions"><button class="ghost" id="review">전체 검수</button><button class="ghost" id="png" data-ico="image">PNG 저장</button><button class="primary" id="save" data-ico="download">PPTX 저장</button></div></div>
@@ -24,15 +24,15 @@
 <aside class="thumbs"><h3>슬라이드 <span id="count"></span></h3><div id="slides"></div></aside>
 <section class="work">
 <div class="tools"><div class="actions group" role="group" aria-label="슬라이드 보기">
-<button id="result">분리 결과</button><button id="orig">원본</button><button id="bg">배경만</button><button id="objects">개체만</button><button id="textOnly">글상자만</button><button id="residual">글자 이미지</button>
+<button id="result">분리 결과</button><button id="orig">원본</button><button id="bg">배경만</button><button id="textOnly">글상자만</button>
 </div><div class="viewOptions"><span id="viewStat" aria-live="polite"></span><label id="matteLabel">검수 바탕 <select id="matte" aria-label="검수 바탕색"><option value="#ffffff">흰색</option><option value="#737680">회색</option><option value="#202134">어둡게</option><option value="">투명</option></select></label></div><div class="actions zoomControls"><button class="icon" data-ico="undo" id="undo" title="실행 취소"></button><button class="icon" id="out" title="축소">−</button><span id="zoom">100%</span><button class="icon" id="in" title="확대">＋</button></div></div>
 <div class="stage"><div id="wrap"><canvas id="board"></canvas></div></div>
-<div id="info"></div><div id="cutTools" hidden><span id="cutGuide"></span><button id="back">한 점 취소</button><button id="cancel">취소</button><button class="primary" id="apply">분리 적용</button></div>
-<div class="bottom"><button class="ghost" id="rerun" data-ico="wand">이 장 재인식</button><button class="ghost" id="cut" data-ico="cut">영역 분리</button><button class="ghost" id="clean" data-ico="paint">배경 설정</button></div>
+<div id="info"></div><div id="cutTools" hidden><span id="cutGuide"></span><button id="back">한 점 취소</button><button id="cancel">취소</button><button class="primary" id="apply">적용</button></div>
+<div class="bottom"><button class="ghost" id="rerun" data-ico="wand">남은 글자 인식</button><button class="ghost" id="cut" data-ico="cut">영역 인식</button><button class="ghost" id="clean" data-ico="paint">글자 지우기</button></div>
 </section>
 <aside class="list"><h3>레이어 <span id="num"></span><button class="icon" data-ico="eye" id="show" title="모두 표시"></button></h3><div id="layers"></div><div id="properties"></div></aside>
 </div>
 </main>
 <dialog id="modal"><form method="dialog"><div class="dtop"><h2 id="dtitle"></h2><button class="icon" value="cancel" aria-label="닫기">✕</button></div><div id="content"></div><div id="opts"></div></form></dialog>
 <dialog id="busy"><div id="status"></div><progress id="bar" max="1"></progress></dialog><div role="status" id="toast" hidden></div>
-<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js?v=62"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js"></script><script src="ocr.js?v=5"></script><script src="recover.js?v=5"></script><script src="paragraph.js?v=5"></script><script src="precision.js?v=61"></script><script src="graph.js?v=61"></script><script src="app.js?v=61"></script></body></html>
+<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js?v=62"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js?v=71"></script><script src="ocr.js?v=71"></script><script src="recover.js?v=5"></script><script src="paragraph.js?v=71"></script><script src="precision.js?v=61"></script><script src="graph.js?v=71"></script><script src="app.js?v=71"></script></body></html>

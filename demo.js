@@ -33,9 +33,9 @@ function sample(){
 window.demoSlide=sample;
 window.showDemo=async function(){
  await JiniFonts.ready();let s=sample();
- for(let [i,t] of ['background','object','text'].entries()){
- let c=compose(s,s.layers.filter(l=>l.type===t));document.querySelector('#planes').append(c);
- let b=document.createElement('button');b.style.top=[64,39,14][i]+'%';b.textContent=['배경','이미지','텍스트'][i];b.setAttribute('aria-pressed',true);b.title='레이어 숨기기 / 표시';b.onclick=()=>{let on=b.getAttribute('aria-pressed')==='true';b.setAttribute('aria-pressed',!on);c.style.opacity=on?.06:1};document.querySelector('#tags').append(b)
+ for(let [i,t] of ['background','text'].entries()){
+ let c=compose(s,s.layers.filter(l=>i?l.type==='text':l.type!=='text'));document.querySelector('#planes').append(c);
+ let b=document.createElement('button');b.style.top=[64,25][i]+'%';b.textContent=['배경 이미지','글상자'][i];b.setAttribute('aria-pressed',true);b.title='레이어 숨기기 / 표시';b.onclick=()=>{let on=b.getAttribute('aria-pressed')==='true';b.setAttribute('aria-pressed',!on);c.style.opacity=on?.06:1};document.querySelector('#tags').append(b)
  }
 }
 })();

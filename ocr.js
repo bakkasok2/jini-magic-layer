@@ -159,7 +159,7 @@ async function zones(c,rows,progress){
     if(cleaned.some(b=>Math.max(0,Math.min(r.x+r.w,b.x+b.w)-Math.max(r.x,b.x))*Math.max(0,Math.min(r.y+r.h,b.y+b.h)-Math.max(r.y,b.y))>.49*Math.min(r.w*r.h,b.w*b.h)))continue;
     cleaned.push(r)
    }
-   return cleaned.sort((a,b)=>a.y-b.y||a.x-b.x).filter(r=>r.confidence>=32&&r.h<canvas.height*(region?1:.21)&&r.w>r.h*.26&&(!/NotebookLM/i.test(r.text)||r.y<canvas.height*.92))
+   return cleaned.sort((a,b)=>a.y-b.y||a.x-b.x).filter(r=>r.confidence>=32&&r.h<canvas.height*(region?1:.21)&&r.w>r.h*.26)
   });queue=job.catch(()=>{});return job
  }
  window.JiniOCR={recognize,stop,read,preprocess,scan,parse};

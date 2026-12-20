@@ -27,7 +27,7 @@ function sample(){
  path('M113 292C57 174 16 38 137 6C258 38 217 174 162 292Z','#fff3da');
  path('M129 292Q66 38 137 6Q209 38 146 292Z',z>.5?'#ff6642':'#ffc342');path('M100 284H174V302H100Z','#d84336');
  }
- ls.push(Precise.textLayer({text:'오름의 아침',x:70,y:57,w:580,h:119,size:108,color:'#142e53',weight:800}),Precise.textLayer({text:'J E J U    I S L A N D',x:76,y:189,w:270,h:32,size:26,color:'#142e53',weight:700}));
+ ls.push(Precise.textLayer({text:'지니의 프레젠테이션',x:70,y:67,w:768,h:112,size:80,color:'#142e53',weight:800}),Precise.textLayer({text:'J E J U    I S L A N D',x:76,y:189,w:270,h:32,size:26,color:'#142e53',weight:700}));
  let s={w,h,layers:ls,flat:false};s.original=compose(s);return s;
 }
 window.demoSlide=sample;

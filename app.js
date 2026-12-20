@@ -22,7 +22,7 @@ function setRef(f){refFile=f;$('attach').innerHTML=f?'':icon('plus')+'분리 참
 $('attach').onclick=()=>refFile?setRef():$('ref').click();$('ref').onchange=e=>{setRef(e.target.files[0]);e.target.value=''};
 $('choose').onclick=()=>$('upload').click();$('upload').onchange=e=>{openFiles([...e.target.files]);e.target.value=''};
 for(let ev of ['dragover','dragleave','drop'])$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.toggle('drag',ev==='dragover');if(ev==='drop')openFiles([...e.dataTransfer.files])});
-$('sample').onclick=async()=>{await JiniFonts.ready();enter([LayerGraph.flatten(demoSlide())],'오름의 아침')};
+$('sample').onclick=async()=>{await JiniFonts.ready();enter([LayerGraph.flatten(demoSlide())],'지니의 프레젠테이션')};
 function openFiles(files){
  if(!files.length)return;
  if(files.length>2||files.some(f=>!f.name.toLowerCase().endsWith('.pptx')))return msg('PPTX 원본 한 개와 선택 사항인 참고본 한 개까지 열 수 있습니다.');

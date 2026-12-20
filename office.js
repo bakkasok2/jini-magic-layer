@@ -12,6 +12,24 @@ const theme='<a:theme xmlns:a="'+a+'" name="Jini"><a:themeElements><a:clrScheme 
 const master='<p:sldMaster'+xmlns+'>'+openTree+closeTree+'<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>';
 const layout='<p:sldLayout'+xmlns+' type="blank" preserve="1">'+openTree+closeTree+override+'</p:sldLayout>';
 const blobOf=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('PNG 변환에 실패했습니다.')),'image/png'));
+// 그림을 편집하지 않았을 때 원본 PNG의 투명도와 해상도, 회전각을 그대로 기록한다.
+const pngCache=new WeakMap();
+function pixelsKey(c){
+  const data=new Uint32Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer);
+  let a=c.width,b=c.height;
+  for(const pixel of data){a=Math.imul(a^pixel,16777619);b=(b+a)|0;}
+  return a+','+b;
+}
+function rememberPicture(l,img,box){
+  pngCache.set(l.canvas,{bytes:img.png,box,x:l.x,y:l.y,w:l.w,h:l.h,key:pixelsKey(l.canvas)});
+}
+function sourcePicture(l){
+  const n=pngCache.get(l.canvas);
+  if(!n||pixelsKey(l.canvas)!==n.key)return;
+  const sx=l.w/n.w,sy=l.h/n.h;
+  if(n.box.rotation&&Math.abs(sx-sy)>.005)return;
+  return {x:l.x+(n.box.x-n.x)*sx,y:l.y+(n.box.y-n.y)*sy,w:n.box.w*sx,h:n.box.h*sy,rotation:n.box.rotation,bytes:n.bytes};
+}
 
 // PPTX에서 텍스트와 패널이 각각 선택되도록, 그림 대신 실제 도형을 기록한다.
 function inkParts(value,def='#000000'){
@@ -122,9 +140,11 @@ async function write(slides,progress=()=>{}){
       }
       if(!l.canvas)continue;
       const id=++shapeId,img='media/layer'+(++media)+'.png',relId=refs.push(['image','../'+img]);
-      zip.file('ppt/'+img,await (await blobOf(l.canvas)).arrayBuffer(),{compression:'STORE'});
-      const x=X(l.x),y=Y(l.y),w=Math.max(1,X(l.x+l.w)-x),h=Math.max(1,Y(l.y+l.h)-y);
-      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+relId+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+      const source=sourcePicture(l),geo=source||l;
+      zip.file('ppt/'+img,source?.bytes||await (await blobOf(l.canvas)).arrayBuffer(),{compression:'STORE'});
+      const x=X(geo.x),y=Y(geo.y),w=Math.max(1,X(geo.x+geo.w)-x),h=Math.max(1,Y(geo.y+geo.h)-y);
+      const angle=Math.round((source?.rotation||0)*60000);
+      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+relId+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm rot="'+angle+'"><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
     }
     add('ppt/'+file,'<p:sld'+xmlns+'>'+openTree+body+closeTree+override+'</p:sld>','presentationml.slide');
     rels('ppt/'+file,refs);
@@ -179,9 +199,11 @@ function resources(zip){
     const ext=f.toLowerCase().split('.').pop();
     const mime={jpg:'jpeg',jpeg:'jpeg',png:'png',gif:'gif',bmp:'bmp',webp:'webp',svg:'svg+xml',avif:'avif'}[ext];
     if(!mime)return;
-    const url=URL.createObjectURL(new Blob([await zip.file(f).async('uint8array')],{type:'image/'+mime}));
+    const bytes=await zip.file(f).async('uint8array');
+    const url=URL.createObjectURL(new Blob([bytes],{type:'image/'+mime}));
     try{
       const img=new Image();img.src=url;await img.decode();
+      if(mime==='png'&&bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)img.png=bytes;
       if(img.naturalWidth&&img.naturalHeight)return img;
     }catch{}finally{URL.revokeObjectURL(url);}
   }
@@ -296,7 +318,7 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k,meta){
       const size=clamp(num(find('sz'),'sz',title?3600:1800)*pt/100,1,4096);
       const fontName=attr(findEl('ea'),'typeface')||attr(findEl('latin'),'typeface');
       const family=window.JiniFonts?.family(fontName)||'JiniSans',weight=yes(find('b'),'b')||/bold|굵게/i.test(fontName)?700:/light/i.test(fontName)?300:400,italic=yes(find('i'),'i');
-      const font=/맑은 고딕|Malgun Gothic/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Malgun Gothic", JiniSans':window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
+      const font=/^Arial Black$/i.test(fontName)?'900 '+size+'px "Arial Black", JiniSans':/맑은 고딕|Malgun Gothic/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Malgun Gothic", JiniSans':window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
       const ink=color(findEl('solidFill'),colors,color(fontRef,colors,'#'+(colors.tx1||'000000')));
       const tracking=num(find('spc'),'spc')*pt/100;
       runs.push({value,font,size,ink,tracking,weight,italic,family:fontName||family,latin:attr(findEl('latin'),'typeface')||fontName||family,underline:attr(find('u'),'u','none')!=='none'});
@@ -335,6 +357,11 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k,meta){
   if(!raw.trim())return;
   const total=lines.reduce((sum,row)=>sum+row.height+row.before+row.after,0);
   const ratio=attr(inside(shape,'cNvPr'),'descr')==='JiniLayer:text'?1:lines.reduce((v,row)=>Math.min(v,row.limit/(row.width||1)),Math.min(1,H/Math.max(1,total)));
+  // 미리보기에서 축소한 글자는 내보낸 뒤에도 같은 행 너비와 간격을 유지한다.
+  if(ratio<.99995)for(const par of meta.paragraphs){
+    for(const run of par.runs)if(run){run.size*=ratio;run.spacing*=ratio;}
+    for(const key of ['lnSpc','spcBef','spcAft'])if(par[key]?.px)par[key].px*=ratio;
+  }
   y+=(H-total*ratio)*(anchor==='ctr'?0.5:anchor==='b'?1:0);
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
@@ -419,8 +446,12 @@ async function render(doc,path,emuW,emuH){
   const nodes=shapes(tree(owner)),bgOwner=[owner,layout,master].find(o=>bgProps(o)),bg=bgProps(bgOwner),props=first(bg,'bgPr'),bgFill=first(props,'blipFill');
   const base=new DOMMatrix(),warnings=[];
   let one=nodes[0],g=one&&geometry(one,base,1),fill=first(one,'blipFill')||first(first(one,'spPr'),'blipFill');
-  let hasFlat=nodes.length===1&&fill&&equalBox(g,emuW,emuH)&&!inside(one,'t')&&rectangular(first(one,'spPr'));
-  if(!nodes.length&&bgFill){hasFlat=true;fill=bgFill;g=null;}
+  const showLayout=!['0','false'].includes(attr(owner.root,'showMasterSp'));
+  const showMaster=showLayout&&!['0','false'].includes(attr(layout.root,'showMasterSp'));
+  const inherited=showLayout&&[layout,...(showMaster?[master]:[])].some(o=>shapes(tree(o)).some(n=>!inside(n,'ph')));
+  const marked=attr(inside(one,'cNvPr'),'descr').startsWith('JiniLayer:');
+  let hasFlat=!marked&&!inherited&&nodes.length===1&&fill&&equalBox(g,emuW,emuH)&&!inside(one,'t')&&rectangular(first(one,'spPr'));
+  if(!nodes.length&&bgFill&&!inherited){hasFlat=true;fill=bgFill;g=null;}
   const fullFirst=fill&&equalBox(g,emuW,emuH,.002);
   const firstBitmap=(hasFlat||fullFirst)?await doc.image(g?owner:bgOwner,fill):null;
   const image=hasFlat?firstBitmap:null;
@@ -467,6 +498,7 @@ async function render(doc,path,emuW,emuH){
         }
       }
       layers.push(result);
+      return result;
     }
   }
   async function visit(n,o,base,isMaster=false){
@@ -482,7 +514,10 @@ async function render(doc,path,emuW,emuH){
     const prop=first(n,'spPr'),style=first(n,'style'),nv=inside(n,'cNvPr');
     const title=attr(nv,'name')||'개체 '+layers.length;
     const blip=first(n,'blipFill')||first(prop,'blipFill'),line=first(prop,'ln');
-    const rotation=Math.atan2(m.b,m.a)*180/Math.PI,mid=m.transformPoint({x:W/2,y:H/2});
+    // transformPoint()가 CSS 픽셀을 반올림하는 환경에서도 EMU 정밀도를 유지한다.
+    const rotation=Math.atan2(m.b,m.a)*180/Math.PI,mid={x:m.e+(m.a*W+m.c*H)/2,y:m.f+(m.b*W+m.d*H)/2};
+    const localOff=first(first(prop,'xfrm'),'off');
+    if(base.isIdentity&&localOff){mid.x=num(localOff,'x')*k+W/2;mid.y=num(localOff,'y')*k+H/2;}
     const dw=W*Math.hypot(m.a,m.b),dh=H*Math.hypot(m.c,m.d);
     const box={x:mid.x-dw/2,y:mid.y-dh/2,w:dw,h:dh,rotation};
     // 투명 자유형 PNG의 원래 픽셀 격자와 투명 여백까지 보존한다.
@@ -520,19 +555,27 @@ async function render(doc,path,emuW,emuH){
       return;
     }
     const path=shapePath(prop,W,H),f=paint(brush,prop,colors,W,H,first(style,'fillRef')),stroke=paint(brush,line,colors,W,H,first(style,'lnRef'));
+    let sourcePNG;
     if(f){brush.fillStyle=f;brush.fill(path);}
     if(blip){
       const img=(n===one&&firstBitmap)||await doc.image(o,blip);
       if(img){
         brush.save();brush.clip(path);bitmap(brush,img,blip,W,H);brush.restore();
+        if(img.png&&!stroke&&!f&&rectangular(prop)&&!first(blip,'tile')&&!list(first(blip,'blip')).length&&
+           !['l','r','t','b'].some(key=>num(first(blip,'srcRect'),key)||num(inside(blip,'fillRect'),key))&&
+           m.a*m.d-m.b*m.c>0&&Math.abs(m.a*m.c+m.b*m.d)<1e-6&&
+           [[0,0],[W,0],[W,H],[0,H]].every(([x,y])=>{
+             const pt=m.transformPoint({x,y});return pt.x>=-.01&&pt.y>=-.01&&pt.x<=w+.01&&pt.y<=h+.01;
+           }))sourcePNG=img;
       }else warnings.push('외부 링크 또는 지원하지 않는 이미지');
     }
     if(stroke&&lw>0){brush.strokeStyle=stroke;brush.lineWidth=lw;brush.stroke(path);}
     const txt=first(n,'txBody');
     if(blip||f||stroke){
       const desc=attr(nv,'descr'),full=equalBox(geom,w,h,.002);
-      if(!isMaster&&layers.length===1&&full&&(blip||f)&&desc!=='JiniLayer:object'&&desc!=='JiniLayer:text'){
+      if(!isMaster&&layers.length===1&&full&&rectangular(prop)&&(blip||f)&&desc!=='JiniLayer:object'&&desc!=='JiniLayer:text'){
         ctx.drawImage(layer.canvas,layer.x,layer.y);layer.canvas.width=1;
+        if(sourcePNG&&!bgFill&&Math.abs(dw-w)<.01&&Math.abs(dh-h)<.01)rememberPicture(layers[0],sourcePNG,box);
       }else{
         const item={...layer,name:title,type:desc==='JiniLayer:text'?'text':'object',box};
         const geo=first(prop,'prstGeom');
@@ -541,7 +584,8 @@ async function render(doc,path,emuW,emuH){
           item.type='panel';item.native={};
           item.panel={radius:Math.min(dw,dh)*rounded/1e5,opacity:fillInfo.opacity,color:'#'+fillInfo.hex,stroke,strokeWidth:lw};
         }
-        if(exactGrid&&!line)layers.push(item);else commit(item);
+        if(sourcePNG||exactGrid&&!line)layers.push(item);else commit(item);
+        if(sourcePNG)rememberPicture(item,sourcePNG,box);
       }
     }else layer.canvas.width=1;
     if(txt&&inside(txt,'t')){

@@ -1,11 +1,10 @@
 (()=>{
 'use strict';
-const {make,compose}=Engine,{heal,expand,canvas,components,surface,simpleObjects,separate,glyphs}=PixelOps;
+const {make}=Engine,{heal,expand,canvas,components,surface,separate,glyphs}=PixelOps;
 const {min,max,abs,round,floor,ceil}=Math;
 const context=c=>c.getContext('2d',{willReadFrequently:true}), pixels=c=>context(c).getImageData(0,0,c.width,c.height).data;
 const light=(p,i)=>(p[i*4]*77+p[i*4+1]*150+p[i*4+2]*29)>>8;
-const within=(x,y,r,m=0)=>x>=r.x-m&&x<r.x+r.w+m&&y>=r.y-m&&y<r.y+r.h+m;
-const hex=rgb=>'#'+rgb.map(v=>Math.min(255,Math.max(0,round(v))).toString(16).padStart(2,'0')).join('');
+const hex=rgb=>'#'+Array.from(rgb,v=>Math.min(255,Math.max(0,round(v))).toString(16).padStart(2,'0')).join('');
 const block=(x,y,w,h,name,type,c)=>({x,y,w,h,name,type,canvas:c});
 function panel(x,y,w,h,radius,color,opacity,name='둥근 사각형'){
  let c=make(w,h),g=context(c);g.beginPath();g.roundRect(0,0,w,h,radius);g.fillStyle=color;g.globalAlpha=opacity;g.fill();
@@ -151,14 +150,12 @@ function style(src,w,h,b){
  let dark=n/rgb.length>133;rgb.sort((i,j)=>light(src,i)-light(src,j));let p=rgb[floor(rgb.length*(dark?.055:.945))]*4;
  return {color:hex(src.slice(p,p+3)),weight:b.h>h*.045?700:500,size:b.h*(/^[\d.,%]+$/.test(b.text)?1.23:1.04)}
 }
-function figures(src,w,h,cards,boxes){
- const cut=new Uint8Array(w*h);
- for(let b of boxes)for(let j=max(0,b.y-3);j<min(h,b.y+b.h+3);j++)cut.fill(1,j*w+max(0,b.x-3),j*w+min(w,b.x+b.w+3));
+function figures(src,w,h,cards){
  const result=[];
  for(let p of cards){
   let bright=p.color!=='#000000',m=new Uint8Array(w*h),pad=round(p.radius*.3)+2;
   for(let j=p.y+pad;j<p.y+p.h-pad;j++)for(let i=p.x+pad;i<p.x+p.w-pad;i++){
-   let k=j*w+i;if(cut[k])continue;
+   let k=j*w+i;
    let lum=light(src,k),s=k*4,sat=max(src[s],src[s+1],src[s+2])-min(src[s],src[s+1],src[s+2]);
    if(bright?(lum<155||sat>53&&lum<202):lum>155)m[k]=1
   }
@@ -171,9 +168,26 @@ function figures(src,w,h,cards,boxes){
  }
  return result
 }
+// OCR 상자마다 양 끝의 번짐과 아래쪽 맞춤법 밑줄도 복원한다.
+// 기울어진 상자는 회전 전후의 범위를 합치고, 화면 밖으로 나가지 않게 자른다.
+function inkBounds(b,w,h){
+ const angle=Number(b.rotation??b.angle??0)*Math.PI/180;
+ const co=abs(Math.cos(angle)),si=abs(Math.sin(angle));
+ const bleed=min(8,max(1,ceil(.08*b.h))),below=min(12,max(4,ceil(.28*b.h)));
+ const dx=ceil(max(0,(b.w*co+b.h*si-b.w)/2)+bleed+si*below);
+ const dy=ceil(max(0,(b.w*si+b.h*co-b.h)/2)+bleed);
+ const x=max(0,floor(b.x-dx)),y=max(0,floor(b.y-dy));
+ const right=min(w,ceil(b.x+b.w+dx)),bottom=min(h,ceil(b.y+b.h+dy+below));
+ return {x,y,w:right-x,h:bottom-y,pad:0}
+}
+function removeInk(c,boxes){
+ if(!boxes.length)return c;
+ const bounds=boxes.map(b=>inkBounds(b,c.width,c.height)).filter(b=>b.w>0&&b.h>0);
+ return cleanBase(c,[],bounds).canvas
+}
 async function split(s,rows,extra){
- let w=s.w,h=s.h,c=s.original,src=pixels(c),cards=extra?.panels||panels(src,w,h),plane=surface(src,w,h);
- const boxes=rows.filter(b=>b.text&&b.w>2&&b.h>2&&(b.confidence==null||b.confidence>=32)).map(b=>({...b,x:round(b.x),y:round(b.y),w:round(b.w),h:round(b.h)}));
+ const w=s.w,h=s.h,c=s.original,src=pixels(c);
+ const boxes=rows.filter(b=>b.text&&b.w>2&&b.h>2&&b.x<w&&b.y<h&&b.x+b.w>0&&b.y+b.h>0&&(b.confidence==null||b.confidence>=32)).map(b=>({...b,x:round(b.x),y:round(b.y),w:round(b.w),h:round(b.h)}));
  let text=boxes.map(b=>{
   const t={...style(src,w,h,b),...b};
   if(!t.runs&&b.w>w*.25&&b.text.length>4){
@@ -189,37 +203,39 @@ async function split(s,rows,extra){
   }
   return {...textLayer(t),confidence:b.confidence,needsReview:b.confidence<72||/[가-힣][A-Za-z]{2}|[A-Za-z]{2}[가-힣]/.test(b.text)}
  });
- let objects=extra?.art||[];
+ // 글꼴과 색 추정은 여기까지 원본에서 수행한다. 이후 원본 픽셀을
+ // 그림이나 배경으로 재사용하지 않고 글자를 지운 별도 캔버스만 전달한다.
+ const erased=removeInk(c,[...boxes,...(extra?.erase||[])]);
+ let clean=erased,cleanPixels=pixels(clean),objects=extra?.art||[];
+ const cards=extra?.panels||panels(cleanPixels,w,h),plane=surface(cleanPixels,w,h);
  if(!extra&&cards.length){
-  const missed=glyphs(src,w,h,35,null);
+  const missed=glyphs(cleanPixels,w,h,35,null);
   const ids=missed.mask,mask=expand(ids,w,h,1);
-  let additions=separate(src,heal(src,mask,w,h),mask,w,h,'text',true);
+  const additions=separate(cleanPixels,heal(cleanPixels,mask,w,h),mask,w,h,'text',true);
+  const pending=[];
   for(let l of additions){
-   if(boxes.some(b=>overlap(b,l)>.13)||l.w<l.h*1.65||l.h>h*.13)continue;
-   if(l.y>cards[0].y&&!cards.some(p=>within(l.x,l.y,p)&&within(l.x+l.w,l.y+l.h,p)))continue;
-   if(l.y<cards[0].y&&l.w<w*.055)continue;
-   if(text.some(t=>overlap(t,l)>.2))continue;
-   text.push(l);boxes.push(l)
+   if(l.w<l.h*1.35||l.h>h*.15||l.h<4)continue;
+   l.needsReview=true;pending.push(l)
   }
-  objects=figures(src,w,h,cards,boxes);
+  if(pending.length){
+   text.push(...pending);
+   // 미인식 후보는 글자 획의 투명도 마스크만 사용해 주변 사진을 보존한다.
+   clean=cleanBase(erased,[],[],pending).canvas;cleanPixels=pixels(clean)
+  }
+  objects=figures(cleanPixels,w,h,cards);
  }
  if(!cards.length&&!extra){
-  let prev=await window.segment(c,{threshold:35});
-  if(!boxes.length&&plane)return prev;
-  let rest=prev.filter(l=>l.type==='text'&&!boxes.some(b=>overlap(b,l)>.13)&&l.w>l.h*1.35);
-  if(plane){
-   const erased=cleanBase(c,[],boxes),flat=await window.segment(erased.canvas,{threshold:35});
-   return [...flat,...text]
-  }
+  const prev=await window.segment(clean,{threshold:35});
+  const rest=prev.filter(l=>l.type==='text');
+  for(const l of rest)l.needsReview=true;
+  if(plane)return [...prev,...text];
   // 사진 배경에서는 경계가 불명확한 조각을 분리하지 않는다.
-  let keep=prev.filter(l=>l.type==='object'&&l.w*l.h<w*h*.14&&l.w*l.h>w*h*.003&&l.w>w*.04&&l.h>h*.05&&!boxes.some(b=>overlap(b,l)>.1)&&isolated(l,src,w,h));
-  objects=keep;text.push(...rest);boxes.push(...rest)
+  objects=prev.filter(l=>l.type==='object'&&l.w*l.h<w*h*.14&&l.w*l.h>w*h*.003&&l.w>w*.04&&l.h>h*.05&&isolated(l,cleanPixels,w,h));
+  text.push(...rest);
+  if(rest.length)clean=cleanBase(clean,[],[],rest).canvas
  }
- const bg=cleanBase(c,cards,[...boxes,...(extra?.erase||[])],objects);
+ const bg=cleanBase(clean,cards,[],objects);
  return [bg,...cards.map((p,i)=>panel(p.x,p.y,p.w,p.h,p.radius,p.color,p.opacity,'본문 패널 '+(i+1))),...objects,...text]
-}
-function overlap(b,l){
- return max(0,min(b.x+b.w,l.x+l.w)-max(b.x,l.x))*max(0,min(b.y+b.h,l.y+l.h)-max(b.y,l.y))/min(b.w*b.h,l.w*l.h)
 }
 function isolated(l,src,w,h){
  const buf=pixels(l.canvas),W=l.canvas.width;let ok=0,all=0;
@@ -233,5 +249,5 @@ function isolated(l,src,w,h){
  }
  return all>18&&ok/all>.52
 }
-window.Precise={panels,panel,textLayer,split,cleanBase,style};
+window.Precise={panels,panel,textLayer,split,cleanBase,style,removeInk};
 })();

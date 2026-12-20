@@ -3,7 +3,7 @@
 <header><a class="brand" href="#" id="home"><svg viewBox="0 0 40 40" width="37" height="37" fill="#6947f6"><path d="M2 27L20 36L38 27V31L20 40L2 31Z" opacity=".42"/><path d="M2 19L20 28L38 19V24L20 33L2 24Z" opacity=".74"/><path d="M1 13L20 3L39 13L20 23Z"/><path d="M31 0Q31 7 24 7Q31 7 31 14Q31 7 38 7Q31 7 31 0" stroke="white" stroke-width="2" paint-order="stroke"/></svg>지니 매직레이어</a><div class="actions"><span class="privacy" data-ico="lock">내 기기에서만 처리</span><button class="ghost" data-ico="help" id="help">사용 방법</button></div></header>
 <input type="file" id="upload" hidden accept=".pptx" multiple><input type="file" id="ref" hidden accept=".pptx">
 <main id="welcome">
-<section class="intro"><h1>PPTX에서 <em>글자만</em> 분리하세요</h1><p>이미지에 있는 글자를 지우고 같은 위치에 편집 가능한 글상자를 만듭니다.</p></section>
+<section class="intro"><h1>PPTX에서 <em>글자만</em> 분리하세요</h1><p>표는 칸별로, 본문은 문단별로 읽고 글자를 지운 배경 위에 글상자를 올립니다.</p></section>
 <div class="start">
 <section id="drop"><div class="dropInner">
 <svg width="112" height="99" viewBox="0 0 112 99" aria-hidden="true">
@@ -24,7 +24,7 @@
 <aside class="thumbs"><h3>슬라이드 <span id="count"></span></h3><div id="slides"></div></aside>
 <section class="work">
 <div class="tools"><div class="actions group" role="group" aria-label="슬라이드 보기">
-<button id="result">분리 결과</button><button id="orig">원본</button><button id="bg">배경만</button><button id="textOnly">글상자만</button>
+<button id="result">분리 결과</button><button id="orig">원본</button><button id="bg">배경만</button><button id="plan">인식 영역</button><button id="textOnly">글상자만</button>
 </div><div class="viewOptions"><span id="viewStat" aria-live="polite"></span><label id="matteLabel">검수 바탕 <select id="matte" aria-label="검수 바탕색"><option value="#ffffff">흰색</option><option value="#737680">회색</option><option value="#202134">어둡게</option><option value="">투명</option></select></label></div><div class="actions zoomControls"><button class="icon" data-ico="undo" id="undo" title="실행 취소"></button><button class="icon" id="out" title="축소">−</button><span id="zoom">100%</span><button class="icon" id="in" title="확대">＋</button></div></div>
 <div class="stage"><div id="wrap"><canvas id="board"></canvas></div></div>
 <div id="info"></div><div id="cutTools" hidden><span id="cutGuide"></span><button id="back">한 점 취소</button><button id="cancel">취소</button><button class="primary" id="apply">적용</button></div>
@@ -35,4 +35,4 @@
 </main>
 <dialog id="modal"><form method="dialog"><div class="dtop"><h2 id="dtitle"></h2><button class="icon" value="cancel" aria-label="닫기">✕</button></div><div id="content"></div><div id="opts"></div></form></dialog>
 <dialog id="busy"><div id="status"></div><progress id="bar" max="1"></progress></dialog><div role="status" id="toast" hidden></div>
-<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js?v=62"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js?v=72"></script><script src="ocr.js?v=71"></script><script src="recover.js?v=5"></script><script src="paragraph.js?v=71"></script><script src="precision.js?v=61"></script><script src="graph.js?v=71"></script><script src="app.js?v=72"></script></body></html>
+<script src="jszip.min.js"></script><script src="fonts.js"></script><script src="office.js?v=81"></script><script src="cut.js"></script><script src="segment.js"></script><script src="pair.js"></script><script src="demo.js?v=72"></script><script src="ocr.js?v=71"></script><script src="recover.js?v=5"></script><script src="paragraph.js?v=71"></script><script src="precision.js?v=61"></script><script src="grid.js?v=81"></script><script src="cells.js?v=81"></script><script src="rescan.js?v=81"></script><script src="graph.js?v=81"></script><script src="app.js?v=81"></script></body></html>

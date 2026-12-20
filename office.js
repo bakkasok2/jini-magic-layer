@@ -530,25 +530,32 @@ async function render(doc,path,emuW,emuH){
       const tableStart=layers.length,table=inside(n,'tbl');
       if(!table){warnings.push('차트·SmartArt 등 미지원 개체');return;}
       const widths=list(first(table,'tblGrid'),'gridCol').map(col=>num(col,'w')*k);
-      let y=0;
-      for(const row of list(table,'tr')){
+      let y=0,ri=0;
+      const trs=list(table,'tr'),nativeCells=slide.nativeCells??=[];
+      const tableId=slide.nativeTables=(slide.nativeTables||0)+1;
+      for(const row of trs){
         const rowH=num(row,'h')*k;
         let x=0,j=0;
         for(const tc of list(row,'tc')){
-          const tw=widths[j++]||0,cell=first(tc,'tcPr');
+          const ci=j++,step=widths[ci]||0,cell=first(tc,'tcPr');
+          if(yes(tc,'hMerge')||yes(tc,'vMerge')){x+=step;continue}
+          const tw=widths.slice(ci,ci+Math.max(1,num(tc,'gridSpan',1))).reduce((a,b)=>a+b,0);
+          const th=trs.slice(ri,ri+Math.max(1,num(tc,'rowSpan',1))).reduce((a,b)=>a+num(b,'h')*k,0);
           brush.save();brush.translate(x,y);
-          brush.fillStyle=paint(brush,cell,colors,tw,rowH)||'#ffffff';brush.fillRect(0,0,tw,rowH);
-          brush.strokeStyle='#c5ccd5';brush.strokeRect(0,0,tw,rowH);brush.restore();
-          const bounds=bounded(tw,rowH,m.translate(x,y),w,h);
+          brush.fillStyle=paint(brush,cell,colors,tw,th)||'#ffffff';brush.fillRect(0,0,tw,th);
+          brush.strokeStyle='#c5ccd5';brush.strokeRect(0,0,tw,th);brush.restore();
+          const bounds=bounded(tw,th,m.translate(x,y),w,h);
           if(bounds){
             const native={scaleX:Math.hypot(m.a,m.b),scaleY:Math.hypot(m.c,m.d)};
-            const text=textRuns(bounds.ctx,first(tc,'txBody'),tc,null,master.root,colors,tw,rowH,k,native);
-            const c=m.transformPoint({x:x+tw/2,y:y+rowH/2}),cw=tw*native.scaleX,ch=rowH*native.scaleY;
-            if(text)commit({...bounds.layer,type:'text',name:text.slice(0,40),text,native,box:{x:c.x-cw/2,y:c.y-ch/2,w:cw,h:ch,rotation}});
+            const text=textRuns(bounds.ctx,first(tc,'txBody'),tc,null,master.root,colors,tw,th,k,native);
+            const c=m.transformPoint({x:x+tw/2,y:y+th/2}),cw=tw*native.scaleX,ch=th*native.scaleY;
+            const gridCell={x:c.x-cw/2,y:c.y-ch/2,w:cw,h:ch,table:tableId-1,row:ri,col:ci};
+            nativeCells.push(gridCell);
+            if(text)commit({...bounds.layer,cell:gridCell,type:'text',name:text.slice(0,40),text,native,box:{x:c.x-cw/2,y:c.y-ch/2,w:cw,h:ch,rotation}});
           }
-          x+=tw;
+          x+=step;
         }
-        y+=rowH;
+        y+=rowH;ri++;
       }
       const tableLayer=trim({...layer,name:title,type:'object'});
       if(tableLayer)layers.splice(tableStart,0,tableLayer);

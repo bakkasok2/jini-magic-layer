@@ -130,25 +130,38 @@ async function process(s,ref,{status,ocr,summary,mixed}){
  }
  flatten(s);
  s.method=paired?'참고본 글상자':'원본 글상자';s.trace=['그림 합성','기존 글상자 보존'];
+ if(s.nativeCells?.length)s.plan={cells:s.nativeCells,pending:[],more:0,reads:[]};
  if(!ocr||s.layers.length>1&&!mixed)return;
  const c=s.layers[0].canvas;
+ status('전체 화면 분석 · 표 경계와 글자 위치 찾기');
+ const cells=JiniGrid.plan(c),plans=cells.map(b=>JiniCells.plan(c,b)),layout=JiniRescan.plan(c);
+ s.trace.push('표 경계 '+cells.length+'칸','글자 위치 분석');
+ const touches=(a,b)=>Math.min(a.x+a.w,b.x+b.w)>Math.max(a.x,b.x)&&Math.min(a.y+a.h,b.y+b.h)>Math.max(a.y,b.y);
+ const outside=r=>!cells.some(cell=>touches(cell,r));
+
  let rows=await retry(()=>JiniOCR.recognize(c,status),()=>{JiniOCR.stop();status('인식 다시 시작')});
  if(!rows.length)rows=await JiniOCR.read(c,11);
  s.trace.push('전체 글자 인식');
  const src=c.getContext('2d').getImageData(0,0,s.w,s.h).data;
- const cards=await tilt(c,src,status).catch(()=>[]);
- const selected=rows.filter(r=>!cards.some(b=>b.inside(r.x+r.w/2,r.y+r.h/2))).filter(b=>b.text?.trim()&&b.confidence>=32&&b.w>2&&b.h>3&&b.x>=0&&b.y>=0&&b.x<s.w&&b.y<s.h);
- if(selected.length||cards.length){
+ const reads=await JiniCells.read(c,plans,rows,status);
+ const cards=(await tilt(c,src,status).catch(()=>[])).filter(a=>a.boxes.every(outside));
+ const extra=await JiniRescan.read(c,layout,[...cells,...rows,...cards.flatMap(b=>b.boxes)],status);
+ rows.push(...extra.rows);
+ s.plan={cells,reads,pending:[...extra.pending,...reads.filter(a=>!a.text).map(a=>a.cell)],more:extra.rows.length};
+ s.trace.push('셀별 판독','누락 영역 재검사');
+
+ const selected=rows.filter(outside).filter(r=>!cards.some(b=>b.inside(r.x+r.w/2,r.y+r.h/2))).filter(b=>b.text?.trim()&&b.confidence>=32&&b.w>2&&b.h>3&&b.x>=0&&b.y>=0&&b.x<s.w&&b.y<s.h);
+ if(selected.length||cards.length||reads.length){
   const boxes=selected.map(r=>{
    const b={...r,x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.w),h:Math.round(r.h)};
    return {...Precise.textLayer({...Precise.style(src,s.w,s.h,b),...b}),confidence:b.confidence,needsReview:b.confidence<80}
   });
   status('글자 흔적 복원 및 문단 정리');
-  const text=[...JiniParagraph.merge(boxes),...cards.flatMap(tiltedLayers)];
-  s.layers[0].canvas=erase(c,selected,cards);s.layers.push(...text);
+  const text=[...JiniParagraph.merge(boxes),...cards.flatMap(tiltedLayers),...reads.filter(r=>r.text).map(JiniCells.layer)];
+  s.layers[0].canvas=erase(c,selected,cards);JiniCells.clear(s.layers[0].canvas,c,reads);s.layers.push(...text);
   s.trace.push('글자 제거','문단 정리')
  }
- s.ocr=true;s.method=summary(s)
+ s.ocr=true;s.method=summary(s)+(cells.length?" · 표 "+cells.length+"칸":"")
 }
 
 async function inspect(slides,render,progress){

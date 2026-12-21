@@ -23,6 +23,18 @@ $('attach').onclick=()=>refFile?setRef():$('ref').click();$('ref').onchange=e=>{
 $('choose').onclick=()=>$('upload').click();$('upload').onchange=e=>{openFiles([...e.target.files]);e.target.value=''};
 for(let ev of ['dragover','dragleave','drop'])$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.toggle('drag',ev==='dragover');if(ev==='drop')openFiles([...e.dataTransfer.files])});
 $('sample').onclick=async()=>{await JiniFonts.ready();enter([LayerGraph.flatten(demoSlide())],'지니의 프레젠테이션')};
+$('trial').onclick=async e=>{
+ const b=e.currentTarget,label=b.textContent;
+ b.disabled=true;b.textContent='예제 불러오는 중…';
+ try{
+  const r=await fetch('./example.pptx');
+  if(!r.ok)throw Error();
+  const f=new File([await r.blob()],'표 예제.pptx');
+  $('ocr').checked=true;
+  load(f,null);
+ }catch{msg('표 예제를 불러오지 못했습니다. 인터넷 연결을 확인하거나 PPTX 파일을 직접 선택해 주세요.')}
+ finally{b.disabled=false;b.textContent=label}
+};
 function openFiles(files){
  if(!files.length)return;
  if(files.length>2||files.some(f=>!f.name.toLowerCase().endsWith('.pptx')))return msg('PPTX 원본 한 개와 선택 사항인 참고본 한 개까지 열 수 있습니다.');

@@ -122,22 +122,21 @@ function tiltedLayers(card){
   return {x:x+(w-ww)/2,y:y+(h-hh)/2,w:ww,h:hh,canvas,name:text.slice(0,40),text,type:'text',needsReview:true,tiltBox:{w,h,ww,hh},format:{color:a.color,family:'JiniSans',size,weight:700,align:'center',rotation:a.rotation,baseW:w,baseH:h,lineHeight:step}}
  })
 }
-async function process(s,ref,{status,ocr,summary,mixed}){
- const paired=ref&&!ref.flat&&ref.layers.some(l=>l.type==='text'&&l.text?.trim());
- if(paired){
-  const rx=s.w/ref.w,ry=s.h/ref.h;
-  s.layers=ref.layers.map(l=>({...l,x:l.x*rx,y:l.y*ry,w:l.w*rx,h:l.h*ry}))
- }
+async function process(s,ref,options){return JiniFlow.process(s,ref,options,readFlat)}
+async function readFlat(s,{status,ocr,summary,mixed}){
  flatten(s);
- s.method=paired?'참고본 글상자':'원본 글상자';s.trace=['그림 합성','기존 글상자 보존'];
- if(s.nativeCells?.length)s.plan={cells:s.nativeCells,pending:[],more:0,reads:[]};
+ s.trace??=[];s.trace.push('글상자 보존');
  if(!ocr||s.layers.length>1&&!mixed)return;
  const c=s.layers[0].canvas;
  status('전체 화면 분석 · 표 경계와 글자 위치 찾기');
  const cells=JiniGrid.plan(c),plans=cells.map(b=>JiniCells.plan(c,b)),layout=JiniRescan.plan(c);
  s.trace.push('표 경계 '+cells.length+'칸','글자 위치 분석');
  const touches=(a,b)=>Math.min(a.x+a.w,b.x+b.w)>Math.max(a.x,b.x)&&Math.min(a.y+a.h,b.y+b.h)>Math.max(a.y,b.y);
- const outside=r=>!cells.some(cell=>touches(cell,r));
+ const outside=r=>!cells.some(b=>{
+  if(!touches(b,r))return false;
+  const overlap=(Math.min(r.x+r.w,b.x+b.w)-Math.max(r.x,b.x))*(Math.min(r.y+r.h,b.y+b.h)-Math.max(r.y,b.y));
+  return overlap>.22*Math.min(r.w*r.h,b.w*b.h)
+ });
 
  let rows=await retry(()=>JiniOCR.recognize(c,status),()=>{JiniOCR.stop();status('인식 다시 시작')});
  if(!rows.length)rows=await JiniOCR.read(c,11);
@@ -168,7 +167,7 @@ async function inspect(slides,render,progress){
  try{
   for(const [i,s] of slides.entries()){
    const found=[];
-   for(const [mode,label] of [['bg','배경']]){
+   for(const [mode,label] of [['bg','배경'],['objects','개체']]){
     if(!s.layers.some(l=>mode==='bg'?l.type==='background':['object','panel'].includes(l.type)))continue;
     progress((i+1)+' / '+slides.length+'장 · '+label+' 잔여 글자 확인 중',(i+(mode==='bg'?0:.5))/slides.length);
     try{
@@ -199,6 +198,8 @@ async function verify(blob,slides){
   if(shapes.length!==live.length)fail();
   for(const [k,l] of live.entries()){
    const shape=shapes[k],text=l.type==='text'&&l.text?.trim();
+   const xf=all(shape,'xfrm')[0],off=all(xf,'off')[0],ext=all(xf,'ext')[0];
+   if(!off||!ext||!['x','y'].every(k=>Number.isFinite(parseFloat(off.getAttribute(k))))||!['cx','cy'].every(k=>Number(ext.getAttribute(k))>0))fail();
    if((!!text||l.type==='panel')!==(shape.localName==='sp'))fail();
    const norm=x=>x.replace(/[\u0000-\u001f]/g,'');
    if(text&&norm(all(shape,'t').map(t=>t.textContent).join(''))!==norm(l.text))fail();

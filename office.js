@@ -144,7 +144,7 @@ async function write(slides,progress=()=>{}){
       zip.file('ppt/'+img,source?.bytes||await (await blobOf(l.canvas)).arrayBuffer(),{compression:'STORE'});
       const x=X(geo.x),y=Y(geo.y),w=Math.max(1,X(geo.x+geo.w)-x),h=Math.max(1,Y(geo.y+geo.h)-y);
       const angle=Math.round((source?.rotation||0)*60000);
-      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+relId+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm rot="'+angle+'"><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+      body+='<p:pic><p:nvPicPr><p:cNvPr id="'+id+'" name="'+safe(l.name||'개체 '+id)+'" descr="JiniLayer:'+(l.nativeTable?'table':['text','background'].includes(l.type)?l.type:'object')+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId'+relId+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm rot="'+angle+'"><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
     }
     add('ppt/'+file,'<p:sld'+xmlns+'>'+openTree+body+closeTree+override+'</p:sld>','presentationml.slide');
     rels('ppt/'+file,refs);
@@ -479,7 +479,7 @@ async function render(doc,path,emuW,emuH){
     if(im)bitmap(ctx,im,bgFill,w,h);else warnings.push('배경 그림 형식');
   }
   if(image)bitmap(ctx,image,fill,w,h);
-  layers.push({name:'배경',type:'background',canvas:back,x:0,y:0,w,h});
+  layers.push({name:'배경',type:'background',bitmap:!!bgFill||!!image,canvas:back,x:0,y:0,w,h});
   const slide={w,h,emuW,emuH,frame,layers,flat:!!image,original,warnings};
   if(image)return slide;
   const phs=shapes(tree(layout)).filter(e=>inside(e,'ph'));
@@ -557,7 +557,7 @@ async function render(doc,path,emuW,emuH){
         }
         y+=rowH;ri++;
       }
-      const tableLayer=trim({...layer,name:title,type:'object'});
+      const tableLayer=trim({...layer,name:title,type:'object',nativeTable:true});
       if(tableLayer)layers.splice(tableStart,0,tableLayer);
       return;
     }
@@ -582,9 +582,11 @@ async function render(doc,path,emuW,emuH){
       const desc=attr(nv,'descr'),full=equalBox(geom,w,h,.002);
       if(!isMaster&&layers.length===1&&full&&rectangular(prop)&&(blip||f)&&desc!=='JiniLayer:object'&&desc!=='JiniLayer:text'){
         ctx.drawImage(layer.canvas,layer.x,layer.y);layer.canvas.width=1;
+        if(blip)layers[0].bitmap=true;
         if(sourcePNG&&!bgFill&&Math.abs(dw-w)<.01&&Math.abs(dh-h)<.01)rememberPicture(layers[0],sourcePNG,box);
       }else{
         const taggedBg=desc==='JiniLayer:background';if(taggedBg&&layers.length===1&&!bgFill)layers.shift();const item={...layer,name:title,type:taggedBg?'background':desc==='JiniLayer:text'?'text':'object',box};
+        item.bitmap=!!blip;item.nativeTable=desc==='JiniLayer:table';
         const geo=first(prop,'prstGeom');
         if(!blip&&attr(geo,'prst')==='roundRect'&&typeof f==='string'&&(!stroke||typeof stroke==='string')){
           const rounded=Number(attr(inside(geo,'gd'),'fmla','val 16667').split(' ').pop()),fillInfo=inkParts(f);

@@ -15,14 +15,14 @@ function progress(text,n=0){$('status').textContent=text;$('bar').value=n;if(!$(
 $('busy').oncancel=e=>e.preventDefault();
 async function run(fn){try{await fn()}catch(e){console.error(e);msg(e.message||'작업을 완료하지 못했습니다.')}finally{$('busy').close()}}
 function modal(t,html,opts=[]){$('dtitle').textContent=t;$('content').innerHTML=html;$('opts').replaceChildren(...opts.map(([t,f],i)=>btn(t,()=>{$('modal').close();f()},i===opts.length-1?'primary':'ghost')));$('modal').showModal()}
-$('help').onclick=()=>modal('사용 방법','<p>원본 PPTX를 선택하면 그림과 도형을 배경 한 장에 합치고, 기존 글상자를 보존합니다. 글상자가 없는 장은 한글·영문을 자동 인식합니다.</p><p>인식 영역에서 표 경계와 누락 후보를 살펴보세요. 배경만 보기에서 잔여 글자를 확인하세요. 누락된 문구는 영역 인식으로 두 모서리를 지정하고 수정합니다. 글자 지우기는 지정한 사각형을 주변 색으로 채웁니다. 실행 취소로 복원할 수 있습니다.</p><p>같은 자료의 분리 참고본을 추가하면 해당 장의 그림과 글상자를 사용합니다. 작은 글자·기울어진 문구·복잡한 차트는 오인식이나 잔상이 있을 수 있습니다.</p>',[['닫기',()=>{}]]);
+$('help').onclick=()=>modal('사용 방법','<p>그림 개체 분리를 켜면 원래의 그림과 글상자를 보존하고 한 장짜리 이미지에서 분리할 수 있는 개체를 찾습니다. 그림 개체 분리를 끄면 배경과 글상자로 정리합니다.</p><p>배경이나 그림을 선택하고 개체 분리에서 윤곽을 따라 세 점 이상 찍으세요. 자동 맞춤을 끄면 지정한 다각형대로 분리됩니다. 개체만 보기에서 윤곽과 글자 잔상을 확인하세요.</p><p>인식 영역에서 표 경계와 누락 후보를 살펴보세요. 배경만 보기에서 잔여 글자를 확인하세요. 누락된 문구는 영역 인식으로 두 모서리를 지정하고 수정합니다. 글자 지우기는 지정한 사각형을 주변 색으로 채웁니다. 실행 취소로 복원할 수 있습니다.</p><p>같은 자료의 분리 참고본을 추가하면 해당 장의 그림과 글상자를 사용합니다. 작은 글자·기울어진 문구·복잡한 차트는 오인식이나 잔상이 있을 수 있습니다.</p>',[['닫기',()=>{}]]);
 function home(e){e?.preventDefault();if(!slides.length)return;modal('새 파일을 여시겠어요?','현재 작업은 사라집니다. 필요한 결과를 먼저 저장해 주세요.',[['취소',()=>{}],['새 파일',()=>{slides=[];setRef();$('editor').hidden=true;$('welcome').hidden=false;$('layers').replaceChildren();$('slides').replaceChildren();$('properties').replaceChildren();tool=null;window.scrollTo(0,0)}]])}
 $('home').onclick=$('new').onclick=home;
 function setRef(f){refFile=f;$('attach').innerHTML=f?'':icon('plus')+'분리 참고본 추가 <span>(선택)</span>';if(f)$('attach').textContent='참고본  '+f.name+'  ✕'}
 $('attach').onclick=()=>refFile?setRef():$('ref').click();$('ref').onchange=e=>{setRef(e.target.files[0]);e.target.value=''};
 $('choose').onclick=()=>$('upload').click();$('upload').onchange=e=>{openFiles([...e.target.files]);e.target.value=''};
 for(let ev of ['dragover','dragleave','drop'])$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.toggle('drag',ev==='dragover');if(ev==='drop')openFiles([...e.dataTransfer.files])});
-$('sample').onclick=async()=>{await JiniFonts.ready();enter([LayerGraph.flatten(demoSlide())],'지니의 프레젠테이션')};
+$('sample').onclick=async()=>{await JiniFonts.ready();enter([$('objectsMode').checked?demoSlide():LayerGraph.flatten(demoSlide())],'지니의 프레젠테이션')};
 $('trial').onclick=async e=>{
  const b=e.currentTarget,label=b.textContent;
  b.disabled=true;b.textContent='예제 불러오는 중…';
@@ -57,7 +57,7 @@ function load(f,ref){run(async()=>{
   guide=Object.assign([],{[scores.indexOf(best)]:guide[0]});
  }
  let failure='',failed=[];
- try{for(const [i,s] of src.entries()){
+ try{for(let [i,s] of src.entries()){
   const status=(a='')=>progress('레이어 분리  '+(i+1)+' / '+src.length+' '+a,.37+.62*i/src.length);
   status();await frame();s.method='원본 개체';
   let ref=guide?.[i];
@@ -65,13 +65,14 @@ function load(f,ref){run(async()=>{
    const thumb=v=>{let c=make(128,72);c.getContext('2d').drawImage(v.original,0,0,128,72);return c};
    if(error(thumb(ref),thumb(s))>32){ref=null;s.warnings=[...(s.warnings||[]),'참고본 불일치'];s.mismatch=true}
   }
+  const snapshot={...s,layers:s.layers.map(l=>({...l}))};
   try{
-   await LayerGraph.process(s,ref,{status,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
-  }catch(e){LayerGraph.flatten(s);failure=e.message||'인식 실패';failed.push(i+1);s.method='분리 실패 · 원본 유지';s.failed=true}
+   await LayerGraph.process(s,ref,{status,objects:$('objectsMode').checked,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
+  }catch(e){src[i]=s=snapshot;failure=e.message||'인식 실패';failed.push(i+1);s.method='분리 실패 · 원본 유지';s.failed=true}
   if(guide)guide[i]=null;
  }}finally{await JiniOCR.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
- if(!failure&&(src.length>1||src[0].mismatch)&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 글자 인식 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
+ if(!failure&&(src.length>1||src[0].mismatch)&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 슬라이드 분리 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
  if(failure)$('failureInfo').textContent=failure;
 })}
 function summary(s){let n=s.layers.filter(l=>l.type==='text'&&l.text).length;return n?'글상자 '+n+'개 · 인식 결과 확인 필요':'글자 미인식 · 이미지 확인 필요'}
@@ -83,15 +84,17 @@ function enter(src,title){
  let b=btn(''+(i+1),()=>select(i),'');b.prepend(thumb);$('slides').append(b);
  }
  view='result';select(0);window.scrollTo(0,0);
- if(src.some(s=>s.warnings?.length))msg('일부 요소를 표시하지 못했습니다. 해당 슬라이드의 안내를 확인해 주세요.');
+ if(src.some(s=>s.warnings?.length))msg('확인이 필요한 슬라이드가 있습니다. 전체 검수에서 안내를 확인하세요.');
 }
 function select(i){index=i;zoom=1;pick=-1;tool=null;points=[];drag=null;[...$('slides').children].forEach((b,k)=>b.classList.toggle('active',k===i));refresh()}
-function remember(){let s=S();s.scan=null;s.history.push({layers:s.layers.map(l=>({...l})),plan:s.plan,method:s.method,ocr:s.ocr,failed:s.failed});if(s.history.length>15)s.history.shift()}
+function remember(){let s=S();s.scan=null;s.history.push({layers:s.layers.map(l=>({...l})),plan:s.plan,method:s.method,ocr:s.ocr,failed:s.failed,trace:s.trace,warnings:s.warnings});if(s.history.length>15)s.history.shift()}
 $('undo').onclick=()=>{if(S().history.length){S().scan=null;Object.assign(S(),S().history.pop());pick=-1;tool=null;refresh()}};
 function fit(){if(!S())return;let stage=$('wrap').parentNode,w=Math.min(stage.clientWidth-48,(stage.clientHeight-48)*S().w/S().h);$('wrap').style.width=Math.max(80,w*zoom)+'px';$('zoom').textContent=Math.round(100*zoom)+'%'}
 new ResizeObserver(fit).observe($('wrap').parentNode);
 $('in').onclick=()=>{zoom=Math.min(5,zoom+.25);fit()};$('out').onclick=()=>{zoom=Math.max(.5,zoom-.25);fit()};
-const viewLabels={result:'분리 결과',orig:'원본',bg:'배경만',plan:'인식 영역',textOnly:'글상자만'};
+const viewLabels={result:'분리 결과',orig:'원본',bg:'배경만',objects:'개체만',plan:'인식 영역',textOnly:'글상자만'};
+const includeObjects=()=> $('objectsMode').checked||slides.some(s=>s.layers.some(l=>['panel','object'].includes(l.type)));
+const reviewModes=first=>includeObjects()?[first,'bg','objects','textOnly']:[first,'bg','textOnly'];
 const reviewMode=mode=>['objects','textOnly','residual'].includes(mode);
 function viewLayers(s,mode){
  return s.layers.filter(l=>mode==='objects'?['object','panel'].includes(l.type):mode==='textOnly'?l.type==='text'&&l.text?.trim():mode==='residual'?l.type==='text'&&!l.text?.trim():mode==='bg'?l.type==='background':!l.hidden)
@@ -120,7 +123,7 @@ function draw(){
  let l=L(),k=s.w/Math.max(150,board.clientWidth);
  if(view==='result'&&l&&!l.hidden){
   g.save();g.lineWidth=1.6*k;g.strokeStyle='#8050ff';g.setLineDash([6*k,4*k]);g.strokeRect(l.x,l.y,l.w,l.h);g.setLineDash([]);
-  if(tool&&points.length===2){g.fillStyle='#7966ff33';g.fillRect(points[0].x,points[0].y,points[1].x-points[0].x,points[1].y-points[0].y)}if(tool&&points.length){g.beginPath();for(let p of points)g.lineTo(p.x,p.y);g.closePath();g.fillStyle='#7966ff33';g.fill();g.stroke();for(let p of points){g.beginPath();g.arc(p.x,p.y,3*k,0,7);g.fillStyle='#fff';g.fill();g.stroke()}}
+  if(tool&&tool!=='split'&&points.length===2){g.fillStyle='#7966ff33';g.fillRect(points[0].x,points[0].y,points[1].x-points[0].x,points[1].y-points[0].y)}if(tool&&points.length){g.beginPath();for(let p of points)g.lineTo(p.x,p.y);g.closePath();g.fillStyle='#7966ff33';g.fill();g.stroke();for(let p of points){g.beginPath();g.arc(p.x,p.y,3*k,0,7);g.fillStyle='#fff';g.fill();g.stroke()}}
   g.restore()
  }
 }
@@ -128,9 +131,9 @@ function refresh(){
  let s=S();if(!s)return;
  for(const id in viewLabels){$(id).classList.toggle('active',id===view);$(id).setAttribute('aria-pressed',String(id===view))}
  $('matteLabel').hidden=!reviewMode(view);
- $('viewStat').textContent=view==='plan'?'표 '+(s.plan?.cells.length||0)+'칸 · 미확인 '+(s.plan?.pending.length||0)+'곳':view==='orig'?'원본 보존':view==='result'?'표시 '+viewLayers(s,view).length+'개':(view==='residual'?'후보 ':'전체 ')+viewLayers(s,view).length+'개';
+ $('viewStat').textContent=view==='plan'?'표 '+(s.plan?.cells?.length||0)+'칸 · 미확인 '+(s.plan?.pending?.length||0)+'곳':view==='orig'?'원본 보존':view==='result'?'표시 '+viewLayers(s,view).length+'개':(view==='residual'?'후보 ':'전체 ')+viewLayers(s,view).length+'개';
  board.setAttribute('aria-label',(index+1)+'장 '+viewLabels[view]);
- $('undo').disabled=!s.history.length;$('cutTools').hidden=!tool;document.querySelector('.bottom').hidden=!!tool;
+ $('undo').disabled=!s.history.length;$('cutTools').hidden=!tool;$('edgeChoice').hidden=tool!=='split';document.querySelector('.bottom').hidden=!!tool;
  $('num').textContent=s.layers.length;$('layers').replaceChildren();
  for(let i=s.layers.length-1;i>=0;i--){
   const l=s.layers[i],row=el('div','','row'+(i===pick?' active':'')+(l.hidden?' off':'')),b=btn('',()=>{points=[];pick=i;view='result';tool=null;refresh()},'');
@@ -146,7 +149,7 @@ $('show').onclick=()=>{remember();S().layers.forEach(l=>l.hidden=false);view='re
 function pos(e){let r=board.getBoundingClientRect();return {x:Math.round((e.clientX-r.left)*board.width/r.width),y:Math.round((e.clientY-r.top)*board.height/r.height)}}
 board.onpointerdown=e=>{
  if(view!=='result')return;let p=pos(e),s=S();
- if(tool){let l=L();if(tool&&points.length>=2)points=[];if(p.x<l.x||p.x>l.x+l.w||p.y<l.y||p.y>l.y+l.h)return msg('선택한 레이어 안쪽을 찍어 주세요.');points.push(p);draw();return}
+ if(tool){let l=L();if(tool!=='split'&&points.length>=2)points=[];if(p.x<l.x||p.x>l.x+l.w||p.y<l.y||p.y>l.y+l.h)return msg('선택한 레이어 안쪽을 찍어 주세요.');points.push(p);draw();return}
  pick=s.layers.findLastIndex(l=>!l.hidden&&l.type!=='background'&&p.x>=l.x&&p.x<l.x+l.w&&p.y>=l.y&&p.y<l.y+l.h&&l.canvas.getContext('2d').getImageData(Math.floor((p.x-l.x)*l.canvas.width/l.w),Math.floor((p.y-l.y)*l.canvas.height/l.h),1,1).data[3]>20);
  if(L()){drag={p,x:L().x,y:L().y};board.setPointerCapture(e.pointerId)}
  refresh();$('layers').querySelector('.active')?.scrollIntoView({block:'nearest'})
@@ -179,7 +182,8 @@ async function readArea(l,partial){
  if(w<4||h<4)throw Error('영역을 조금 더 크게 잡아주세요.');
  let scale=Math.min(3,1900/w,1100/h),c=make(Math.round(w*scale)+36,Math.round(h*scale)+36),g=c.getContext('2d');
  g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
- const src=partial?l.canvas:s.original;
+ const src=partial?make(s.w,s.h):s.original;
+ if(partial)src.getContext('2d').drawImage(l.canvas,l.x,l.y,l.w,l.h);
  g.drawImage(src,x,y,w,h,18,18,c.width-36,c.height-36);
  let rows;
  try{rows=await JiniOCR.recognize(c,m=>progress(m),true)}catch{rows=[]}finally{await JiniOCR.stop()}
@@ -216,25 +220,33 @@ function edit(l){
  }]]);$('txt').value=l.text||'';const nativeRun=l.native?.paragraphs?.flatMap(p=>p.runs).find(r=>r?.text);if(nativeRun){$('col').value=nativeRun.color||'#202039';$('bold').value=nativeRun.weight||500}if(l.format){$('col').value=l.format.color;$('bold').value=l.format.weight;$('face').value=l.format.family}$('txt').focus()
 }
 $('rerun').onclick=()=>modal('현재 장 추가 인식','편집한 글상자는 유지하고 배경에 남은 글자를 다시 찾습니다.',[['취소',()=>{}],['인식',()=>run(async()=>{
- const s=S(),copy={...s,layers:s.layers.map(l=>({...l}))};try{
- await LayerGraph.process(copy,null,{ocr:true,mixed:true,summary,status:m=>progress(m)});
- if(copy.layers.length===s.layers.length)return msg('추가로 인식한 글자가 없습니다. 영역 인식을 사용하세요.');
- remember();s.layers=copy.layers;s.plan=copy.plan;s.method=copy.method;s.ocr=true;s.failed=false;pick=-1;view='result';tool=null;refresh()
+ const s=S(),copy={...s,flat:false,trace:[...(s.trace||[])],warnings:[...(s.warnings||[])],layers:s.layers.map(l=>({...l}))};try{
+ await LayerGraph.process(copy,null,{objects:$('objectsMode').checked||s.layers.some(l=>l.type==='object'||l.type==='panel'),rerun:true,ocr:true,mixed:true,summary,status:m=>progress(m)});
+ if(copy.layers.filter(l=>l.type==='text'&&l.text).length<=s.layers.filter(l=>l.type==='text'&&l.text).length)return msg('추가로 인식한 글자가 없습니다. 영역 인식을 사용하세요.');
+ remember();s.layers=copy.layers;s.plan=copy.plan;s.method=copy.method;s.warnings=copy.warnings;s.trace=copy.trace;s.ocr=true;s.failed=false;pick=-1;view='result';tool=null;refresh()
  }finally{JiniOCR.stop()}
 })]]);
 function target(mode){
- pick=0;view='result';points=[];tool=mode;
+ if(!L()||L().hidden||!['object','background'].includes(L().type))pick=0;view='result';points=[];tool=mode;
  if(L().hidden){remember();L().hidden=false}
- $('cutGuide').textContent=(mode==='erase'?'지울':'읽을')+' 영역의 왼쪽 위와 오른쪽 아래를 찍으세요.';refresh()
+ $('cutGuide').textContent=mode==='split'?(L().type==='background'?'배경':'선택한 그림')+'에서 개체 둘레에 세 점 이상 찍으세요.':(mode==='erase'?'지울':'읽을')+' 영역의 왼쪽 위와 오른쪽 아래를 찍으세요.';refresh()
 }
-$('clean').onclick=()=>target('erase');$('cut').onclick=()=>target('ocr');
+$('split').onclick=()=>target('split');$('clean').onclick=()=>target('erase');$('cut').onclick=()=>target('ocr');
 $('back').onclick=()=>{points.pop();draw()};$('cancel').onclick=()=>{tool=null;refresh()};
 $('apply').onclick=()=>run(async()=>{
+ if(tool==='split'){
+  const l=L(),sx=l.canvas.width/l.w,sy=l.canvas.height/l.h;
+  const poly=points.map(p=>({x:(p.x-l.x)*sx,y:(p.y-l.y)*sy}));
+  const cut=JiniCut(l.canvas,poly,$('snap').checked?'smart':'polygon'),z=cut.layer;
+  Object.assign(z,{x:l.x+z.x/sx,y:l.y+z.y/sy,w:z.w/sx,h:z.h/sy});
+  remember();l.canvas=cut.canvas;S().layers.splice(++pick,0,z);S().trace=[...(S().trace||[]),'개체 수동 분리'];
+  points=[];tool=null;view='result';refresh();return
+ }
  if(points.length!==2)throw Error('사각형의 두 모서리를 지정해 주세요.');
  if(tool==='ocr')return readArea(L(),true);
  const [a,b]=points,x=Math.min(a.x,b.x),y=Math.min(a.y,b.y),w=Math.abs(a.x-b.x),h=Math.abs(a.y-b.y);
  if(w<2||h<2)throw Error('지울 영역을 조금 더 크게 지정하세요.');
- remember();L().canvas=Precise.cleanBase(L().canvas,[],[{x,y,w,h,pad:0}]).canvas;points=[];tool=null;pick=-1;view='bg';refresh()
+ const l=L(),sx=l.canvas.width/l.w,sy=l.canvas.height/l.h;remember();l.canvas=Precise.cleanBase(l.canvas,[],[{x:(x-l.x)*sx,y:(y-l.y)*sy,w:w*sx,h:h*sy,pad:0}]).canvas;points=[];tool=null;pick=-1;view=l.type==='background'?'bg':'objects';refresh()
 });
 function download(b,n){let a=el('a');a.href=URL.createObjectURL(b);a.download=n;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 const png=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(Error('PNG를 생성할 수 없습니다.')),'image/png'));
@@ -244,8 +256,8 @@ function auditSlides(){
   const live=s.layers.filter(l=>!l.hidden),txt=live.filter(l=>l.type==='text'&&l.text?.trim()).length;
   const images=live.filter(l=>l.type==='object').length,panels=live.filter(l=>l.type==='panel').length;
   let notes=[];
-  if(s.plan?.cells.length)notes.push('표 '+s.plan.cells.length+'칸 · 셀 글상자 '+live.filter(l=>l.cell).length+'개');
-  if(s.plan?.pending.length)notes.push('미인식 의심 '+s.plan.pending.length+'곳');
+  if(s.plan?.cells?.length)notes.push('표 '+s.plan.cells.length+'칸 · 셀 글상자 '+live.filter(l=>l.cell).length+'개');
+  if(s.plan?.pending?.length)notes.push('미인식 의심 '+s.plan.pending.length+'곳');
   if(s.plan?.more)notes.push('추가 인식 '+s.plan.more+'개');
   if(s.mismatch)notes.push('참고본 불일치 · 적용 제외');if(s.failed)notes.push('처리 실패 · 원본 유지');
   if(s.estimated)notes.push('평면 이미지 추정 · 윤곽 확인');
@@ -253,7 +265,7 @@ function auditSlides(){
   if(live.some(l=>l.needsReview))notes.push('인식 확인 필요');else if(s.ocr)notes.push('자동 인식 검토');if(!txt)notes.push('글상자 없음');
   if(!live.some(l=>l.type==='background'))notes.push('배경 숨김');
   if(live.some(l=>l.type==='text'&&!l.text))notes.push('이미지 글자 남음');
-  if(s.warnings?.length)notes.push('표시 누락 가능');
+  if(s.warnings?.length)notes.push(...new Set(s.warnings));
   return {i,txt,images,panels,warn:notes.join(' · ')}
  })
 }
@@ -262,23 +274,23 @@ function reviewSlides(saving){
  if(saving&&!bad.length)return exportPpt();
  modal('전체 '+list.length+'장 검수','<p>글상자가 있는 슬라이드 <b>'+list.filter(l=>l.txt).length+' / '+list.length+'장</b> · 확인 필요 '+bad.length+'장</p><p>아래에서 슬라이드를 선택해 확인하세요. 자동 검사는 표시 중인 개체 수를 세며 오탈자와 윤곽은 직접 확인해야 합니다.</p><div id="auditList" style="max-height:45vh;overflow:auto"></div>',[['닫기',()=>{}],[bad.length?'현재 상태로 저장':'PPTX 저장',exportPpt]]);
  const area=$('auditList');
- area.before(btn('배경 잔여 글자 검사',()=>{
+ area.before(btn(includeObjects()?'배경·개체 잔여 글자 검사':'배경 잔여 글자 검사',()=>{
   $('modal').close();run(async()=>{await LayerGraph.inspect(slides,viewPNG,progress);$('busy').close();reviewSlides(false)})
  }),btn('현재 장 검수용 PPTX',()=>{
   $('modal').close();run(async()=>{
-   const s=S();progress('합성·배경·글상자 저장 중');
-   const pages=['result','bg','textOnly'].map(m=>({...s,layers:viewLayers(s,m).map(l=>({...l,hidden:false}))}));
+   const s=S();progress('검수 화면 저장 중');
+   const pages=reviewModes('result').map(m=>({...s,layers:viewLayers(s,m).map(l=>({...l,hidden:false}))}));
    const file=await LayerGraph.write(pages,(n,m)=>progress('검수용 PPTX 생성 중',n/m));
    download(file,safe(base)+'_'+(index+1)+'_검수.pptx')
   })
  }));
  area.before(el('p','잔여 검사 '+slides.filter(s=>s.scan).length+' / '+slides.length+'장 · OCR 후보만 표시하며 미검출 글자가 있을 수 있습니다. 검수용 PPTX의 분리 화면은 숨긴 개체도 포함합니다.'));
  for(let item of list){
-  let button=btn((item.i+1)+'장　글상자 '+item.txt+(item.warn?'　'+item.warn:''),()=>{$('modal').close();select(item.i)});
+  let button=btn((item.i+1)+'장　개체 '+(item.images+item.panels)+' · 글상자 '+item.txt+(item.warn?'　'+item.warn:''),()=>{$('modal').close();select(item.i)});
   button.style.cssText='display:block;text-align:left;width:100%;height:auto;white-space:normal;line-height:1.6;padding:8px;color:'+(item.warn?'#a63d14':'#272445');
   const slide=slides[item.i];
-  button.append(el('small','　'+slide.method+(slide.scan&&!slide.scan.length?' · 잔여 후보 없음':'')));
-  button.title=(slide.trace||[]).join(' → ');
+  button.append(el('small','　'+(slide.method||'예제')+(slide.scan&&!slide.scan.length?' · 잔여 후보 없음':'')));
+  button.title=(slide.trace||[]).join(' → ');if(button.title)button.append(el('small',button.title));
   $('auditList').append(button)
  }
 }
@@ -286,7 +298,7 @@ $('review').onclick=()=>reviewSlides(false);
 $('save').onclick=()=>reviewSlides(true);
 const exportPpt=()=>run(async()=>{
  if(slides.some(s=>s.layers.every(l=>l.hidden)))throw Error('레이어가 모두 숨겨진 슬라이드가 있습니다.');
- progress('PPTX 생성 중');await frame();let file=await LayerGraph.write(slides,(n,m)=>progress('PPTX 저장  '+n+' / '+m,n/m));download(file,safe(base)+'_텍스트분리.pptx')
+ progress('PPTX 생성 중');await frame();let file=await LayerGraph.write(slides,(n,m)=>progress('PPTX 저장  '+n+' / '+m,n/m));download(file,safe(base)+(includeObjects()?'_매직레이어.pptx':'_텍스트분리.pptx'))
 });
 async function zipViews(list,modes,matte){
  const zip=new JSZip();let n=0;
@@ -300,11 +312,11 @@ async function zipViews(list,modes,matte){
 }
 $('png').onclick=()=>{
  const mode=view,matte=$('matte').value,name=viewLabels[mode];
- modal('PNG 저장','<p>현재 보기와 검수 묶음은 선택선 없이 저장됩니다. 글상자 검수 바탕은 '+$('matte').selectedOptions[0].textContent+'입니다.</p>');
+ modal('PNG 저장','<p>현재 보기와 검수 묶음은 선택선 없이 저장됩니다. 개체와 글상자 검수 바탕은 '+$('matte').selectedOptions[0].textContent+'입니다.</p>');
  let options=[
   ['이 장 · '+name+' PNG',()=>savePNG(viewPNG(S(),mode,matte),safe(base)+'_'+(index+1)+'_'+name+'.png')],
   ['모든 장 · '+name+' ZIP',()=>zipViews(slides,[mode],matte)],
-  ['이 장 · 검수 3종 ZIP',()=>zipViews([S()],['orig','bg','textOnly'],matte)],
+  ['이 장 · 검수 '+reviewModes('orig').length+'종 ZIP',()=>zipViews([S()],reviewModes('orig'),matte)],
   ['이 장 · 개별 레이어 ZIP',()=>zipPNG([S()],true)],
   ['모든 장 · 개별 레이어 ZIP',()=>zipPNG(slides,true)]
  ];

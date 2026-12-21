@@ -357,7 +357,7 @@
   }
   // 부분 투명 픽셀은 가장 가까운 내부 색에서 가능한 불투명도를 구한다.
   // RGB 역산이 범위를 벗어나지 않도록 하한을 두어 다시 합쳤을 때 원본과 맞춘다.
-  function separate(src,base,mask,w,h,type,soft){
+  function separate(src,base,mask,w,h,type,soft,halo){
     const all=[],n=w*h;
     for(let i=0;i<n;i++){
       const id=mask[i];if(!id)continue;
@@ -375,13 +375,13 @@
         const dist=delta(src,base,s);
         if(dist===0&&soft)continue;
         let a=1;
-        if(soft&&(type==='text'||i<w||i>=n-w||mask[i-1]!==id||mask[i+1]!==id||mask[i-w]!==id||mask[i+w]!==id)){
+        if(soft&&(halo?.[i]||type==='text'||i<w||i>=n-w||mask[i-1]!==id||mask[i+1]!==id||mask[i-w]!==id||mask[i+w]!==id)){
           let high=dist;
           for(let u=max(0,j-1);u<=min(h-1,j+1);u++)for(let v=max(0,k-1);v<=min(w-1,k+1);v++){
             const idx=u*w+v;
             if(mask[idx]===id)high=max(high,delta(src,base,idx*4));
           }
-          a=high>0?min(1,dist/high):1;
+          a=halo?.[i]?halo[i]/255:high>0?min(1,dist/high):1;
           for(let q=0;q<3;q++){
             const bg=base[s+q],d=src[s+q]-bg;
             if(d)a=max(a,d>0?d/(255-bg):-d/bg);
@@ -397,7 +397,7 @@
     }
     return results;
   }
-  window.PixelOps={heal,expand,components,canvas,surface,simpleObjects,separate,glyphs};window.segment=async function(originalCanvas,options={}){
+  window.PixelOps={heal,expand,components,canvas,surface,simpleObjects,separate,glyphs,scene};window.segment=async function(originalCanvas,options={}){
     const {width:w,height:h}=originalCanvas;
     const src=originalCanvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
     const level=max(0,min(100,Number(options.threshold??35)));

@@ -7,8 +7,10 @@ function plan(c,cell){
  for(let i=0;i<w*h;i++){const k=4*i;gray[i]=(77*src[k]+150*src[k+1]+29*src[k+2])>>8;hist[gray[i]]++}
  const base=hist.indexOf(max(...hist)),dark=base>128,ink=new Uint8Array(w*h),hits=new Uint32Array(h);
  let lo=w,hi=-1,top=h,bt=-1,n=0;
+ // 배경색이 거의 일정한 칸에서만 옅은 글씨도 후보로 포함한다.
+ const threshold=hist[base]>w*h*.68?23:36;
  for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
-  const k=j*w+i;if((dark?base-gray[k]:gray[k]-base)<36)continue;
+  const k=j*w+i;if((dark?base-gray[k]:gray[k]-base)<threshold)continue;
   ink[k]=1;hits[j]++;n++
  }
  if(n<6||n>w*h*.52)return null;
@@ -28,7 +30,7 @@ function plan(c,cell){
   const k=j*w+i;if(ink[k]&&abs(gray[k]-base)>best){best=abs(gray[k]-base);pos=k}
  }
  const color='#'+Array.from(src.slice(4*pos,4*pos+3),a=>a.toString(16).padStart(2,'0')).join('');
- return {cell,lo,hi,top,bt,bands,dark,base,color}
+ return {cell,lo,hi,top,bt,bands,dark,base,color,contrast:best}
 }
 async function read(c,plans,rows,status){
  const out=[];let i=0;
@@ -50,23 +52,51 @@ async function read(c,plans,rows,status){
    const text=group.map(r=>r.text).join('\n').trim();
    const conf=round(lines.reduce((a,b)=>a+b.confidence,0)/lines.length);
    const score=conf-abs(group.length-bands.length)*23-(/[가-힣][A-Za-z]{2}/.test(text)?15:0);
-   candidates.push({text,confidence:conf,score})
+   candidates.push({text,confidence:conf,score,complete:group.length===bands.length})
   }
   add(old);
   const W=hi-lo+1,H=bt-top+1;
-  let attempts=0;
+  let attempts=0,failures=0;
+  async function recognize(image,mode){
+   attempts++;
+   try{return await JiniOCR.read(image,mode)}catch{failures++;return []}
+  }
+  // 옅은 획은 칸 내부의 배경 명도와 잉크 명도를 기준으로 정규화한다.
+  let input=c,ox=x+lo,oy=y+top;
+  if(p.contrast<106){
+   const im=c.getContext('2d').getImageData(ox,oy,W,H),d=im.data;
+   for(let k=0;k<d.length;k+=4){
+    const v=(77*d[k]+150*d[k+1]+29*d[k+2])>>8;
+    const t=255*max(0,abs(v-base)-6)/(p.contrast-6);
+    d[k]=d[k+1]=d[k+2]=dark?255-t:t
+   }
+   input=Engine.make(W,H);input.getContext('2d').putImageData(im,0,0);ox=oy=0
+  }
   for(let pass=0;pass<2;pass++){
    if(pass&&candidates.some(v=>v.score>=82))break;
-   attempts++;
    const scale=min(pass?6:4,1600/W,650/H,(pass?52:38)*bands.length/H);
    const crop=Engine.make(ceil(W*scale)+40,ceil(H*scale)+36),g=crop.getContext('2d');
    g.fillStyle='#fff';g.fillRect(0,0,crop.width,crop.height);
    g.filter=(dark?'':'invert(1) ')+'grayscale(1) contrast('+(pass?210:135)+'%)';
-   g.drawImage(c,x+lo,y+top,W,H,20,18,W*scale,H*scale);
-   try{add(await JiniOCR.read(crop,bands.length===1?(pass?8:7):6))}catch(e){if(pass&&!candidates.length)throw e}
+   g.drawImage(input,ox,oy,W,H,20,18,W*scale,H*scale);
+   add(await recognize(crop,bands.length===1?(pass?8:7):6))
   }
-  const pick=candidates.sort((a,b)=>b.score-a.score)[0];
-  out.push({cell,text:pick?.text||'',confidence:pick?.confidence||0,lines:bands,attempts,color,base})
+  if(bands.length>1&&bands.length<=6&&!failures&&!candidates.some(v=>v.complete)){
+   const parts=[];
+   for(const b of bands){
+    const k=min(5,52/b.h,1600/b.w),crop=Engine.make(ceil(b.w*k)+40,ceil(b.h*k)+36),g=crop.getContext('2d');
+    g.fillStyle='#fff';g.fillRect(0,0,crop.width,crop.height);
+    g.filter=(dark?'':'invert(1) ')+'grayscale(1) contrast(150%)';
+    g.drawImage(input,ox+b.x-x-lo,oy+b.y-y-top,b.w,b.h,20,18,b.w*k,b.h*k);
+    const list=await recognize(crop,7);
+    if(!list.length)break;
+    parts.push({...b,text:list.map(l=>l.text).join(' '),confidence:min(...list.map(l=>l.confidence))})
+   }
+   if(parts.length===bands.length)add(parts)
+  }
+  // 누락된 줄까지 지우지 않도록 완전한 후보가 없으면 해당 칸만 보류한다.
+  const pick=candidates.filter(v=>v.complete&&v.confidence>=32).sort((a,b)=>b.score-a.score)[0];
+  out.push({cell,text:pick?.text||'',confidence:pick?.confidence||0,lines:bands,attempts,failures,color,base})
  }
  return out
 }

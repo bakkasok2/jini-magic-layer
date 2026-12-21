@@ -27,19 +27,38 @@ function plan(c){
 }
 async function read(c,plan,excluded,status=()=>{}){
  const rows=[],pending=[],todo=[];
- for(const a of plan){
+ // 표·확정 문구만 차감한다. 인식 임계값에 못 미친 줄은 확대 검사 대상으로 남긴다.
+ const weak=excluded.filter(b=>b&&b.text&&b.confidence<32&&b.w>=4&&b.h>=4&&b.h<c.height*.21&&b.x>=0&&b.y>=0&&b.x+b.w<=c.width&&b.y+b.h<=c.height);
+ const fixed=excluded.filter(b=>b&&!(b.text&&b.confidence<32));
+ const src=c.getContext('2d');
+ for(const a of [...weak,...plan]){
   let spans=[[a.x,a.x+a.w]];
-  for(const b of excluded){
+  for(const b of fixed){
    if(!b||!overlap(a,b)||min(a.y+a.h,b.y+b.h)-max(a.y,b.y)<min(a.h,b.h)*.28)continue;
    spans=spans.flatMap(([l,r])=>[[l,min(r,floor(b.x)-1)],[max(l,ceil(b.x+b.w)+1),r]].filter(([l,r])=>r-l>max(12,a.h*1.25)));
    if(!spans.length)break
   }
-  for(const [x,r] of spans)todo.push({x,y:a.y,w:r-x,h:a.h,invert:a.invert})
+  for(const [x,r] of spans){
+   const b={x,y:a.y,w:r-x,h:a.h,invert:a.invert};
+   if(a.text){
+    const p=src.getImageData(x,b.y,b.w,b.h).data;
+    let sum=0;
+    for(let j=1;j<p.length;j+=4)sum+=p[j];
+    b.invert=sum<128*p.length/4
+   }
+   // 긴 본문만 앞에 몰리지 않도록 작은 글자와 이전 OCR의 약한 신호를 우선한다.
+   b.rank=(a.text?3:0)+(b.h<18?1:0)+min(1.8,b.w/b.h*.18);
+   todo.push(b)
+  }
  }
- for(const [i,b] of todo.slice(0,24).entries()){
+ todo.sort((a,b)=>b.rank-a.rank||a.y-b.y||a.x-b.x);
+ const limit=min(20,todo.length);
+ let attempts=0;
+ for(const b of todo){
   const {x,y,w,h,invert}=b;
-  if(i>=10){pending.push({x,y,w,h});continue}
-  status('누락 후보 확대 검사 '+(i+1)+' / '+min(todo.length,10));
+  if(rows.some(a=>overlap(a,b)>.8*w*h))continue;
+  if(attempts>=limit){pending.push({x,y,w,h});continue}
+  status('누락 후보 확대 검사 '+(++attempts)+' / '+limit);
   const k=min(5,48/h,1700/w),W=round(w*k),H=round(h*k),sub=Engine.make(W+44,H+36),q=sub.getContext('2d');
   q.fillStyle='white';q.fillRect(0,0,sub.width,sub.height);
   q.filter=(invert?'invert(1) ':'')+'grayscale(1) contrast(170%)';
@@ -49,16 +68,17 @@ async function read(c,plan,excluded,status=()=>{}){
   let accepted=false;
   for(const r of found){
    const text=r.text.trim(),n=(text.match(/[가-힣a-zA-Z0-9]/g)||[]).length;
-   if(r.confidence<76||n<2||n<text.replace(/\s/g,'').length*.72||r.h<H*.42||r.w<H*.6||r.w>H*(n+2)*1.65||r.w<H*n*.23)continue;
+   const single=n===1&&/^[가-힣0-9]$/.test(text)&&r.confidence>=93&&r.w>W*.58;
+   if(r.confidence<76||(!single&&n<2)||n<text.replace(/\s/g,'').length*.72||r.h<H*.42||r.w<H*(single?.28:.6)||r.w>H*(n+2)*1.65||r.w<H*n*.23)continue;
    if(!/[가-힣]/.test(text)&&r.confidence<89)continue;
    const a={x:x+max(0,floor((r.x-22)*w/W)),y:y+max(0,floor((r.y-18)*h/H)),w:ceil(r.w*w/W),h:ceil(r.h*h/H),text,confidence:r.confidence,recovered:true};
    a.w=min(a.w,x+w-a.x);a.h=min(a.h,y+h-a.y);
-   if(a.w<4||a.h<4||[...excluded,...rows].some(t=>t&&overlap(a,t)>.12*min(a.w*a.h,t.w*t.h)))continue;
+   if(a.w<4||a.h<4||[...fixed,...rows].some(t=>overlap(a,t)>.12*min(a.w*a.h,t.w*t.h)))continue;
    rows.push(a);accepted=true
   }
   if(!accepted)pending.push({x,y,w,h})
  }
- return {rows,pending}
+ return {rows,pending:pending.filter(b=>!rows.some(a=>overlap(a,b)>.8*b.w*b.h))}
 }
 window.JiniRescan=Object.freeze({plan,read});
 })();

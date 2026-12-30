@@ -67,10 +67,10 @@ function load(f,ref){run(async()=>{
   }
   const snapshot={...s,layers:s.layers.map(l=>({...l}))};
   try{
-   await LayerGraph.process(s,ref,{status,corner:$('corner').checked,objects:$('objectsMode').checked,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
+   await LayerGraph.process(s,ref,{status,ai:$('ai100').checked,corner:$('corner').checked,objects:$('objectsMode').checked,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
   }catch(e){src[i]=s=snapshot;failure=e.message||'인식 실패';failed.push(i+1);s.method='분리 실패 · 원본 유지';s.failed=true}
   if(guide)guide[i]=null;
- }}finally{await JiniOCR.stop()}
+ }}finally{await JiniOCR.stop();window.JiniVision?.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
  if(!failure&&(src.length>1||src[0].mismatch)&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 슬라이드 분리 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
  if(failure)$('failureInfo').textContent=failure;
@@ -194,7 +194,7 @@ async function readArea(l,partial){
  if(fromLayer)src.getContext('2d').drawImage(l.canvas,l.x,l.y,l.w,l.h);
  g.drawImage(src,x,y,w,h,18,18,c.width-36,c.height-36);
  let rows;
- try{rows=await JiniOCR.recognize(c,m=>progress(m),true)}catch{rows=[]}finally{await JiniOCR.stop()}
+ try{rows=await JiniOCR.recognize(c,m=>progress(m),true)}catch{rows=[]}finally{await JiniOCR.stop();window.JiniVision?.stop()}
  const ink=Precise.style(src.getContext('2d').getImageData(0,0,s.w,s.h).data,s.w,s.h,{x:Math.max(0,Math.floor(x)),y:Math.max(0,Math.floor(y)),w:Math.ceil(w),h:Math.ceil(h),text:'글'});
  modal('글자 확인','<p>원문과 대조해 수정하세요. 줄바꿈을 유지한 채 한 글상자로 묶습니다.</p><textarea rows="5" id="readTxt" style="width:100%"></textarea>',[['취소',()=>{}],['글상자 적용',()=>{
   const text=$('readTxt').value.trim();if(!text)return msg('글자가 없어 기존 내용을 유지합니다.');

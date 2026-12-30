@@ -124,13 +124,20 @@ function tiltedLayers(card){
  })
 }
 async function process(s,ref,options){return JiniFlow.process(s,ref,options,readFlat)}
-async function readFlat(s,{status,ocr,summary,mixed}){
+async function readFlat(s,{status,ocr,summary,mixed,ai=true,rerun=false}){
  flatten(s);
  s.trace??=[];s.trace.push('글상자 보존');
  if(!ocr||s.layers.length>1&&!mixed)return;
  const c=s.layers[0].canvas;
  status('전체 화면 분석 · 표 경계와 글자 위치 찾기');
- const cells=JiniGrid.plan(c),plans=cells.map(b=>JiniCells.plan(c,b)),layout=JiniRescan.plan(c);
+ const cells=JiniGrid.plan(c);
+ if(ai&&!rerun&&window.JiniVision){
+  try{if(await JiniVision.process(s,c,cells,status,summary,tiltedLayers))return}
+  catch(e){console.warn('AI OCR',e.message)}
+  s.warnings.push('한국어 AI 사용 불가 또는 미검출 · 기본 OCR 사용');
+  status('기본 인식으로 전환 중')
+ }
+ const plans=cells.map(b=>JiniCells.plan(c,b)),layout=JiniRescan.plan(c);
  s.trace.push('표 경계 '+cells.length+'칸','글자 위치 분석');
  const touches=(a,b)=>Math.min(a.x+a.w,b.x+b.w)>Math.max(a.x,b.x)&&Math.min(a.y+a.h,b.y+b.h)>Math.max(a.y,b.y);
  const outside=r=>!cells.some(b=>{

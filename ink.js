@@ -106,7 +106,7 @@ function diffuse(p,m,W,H){
 function erase(c,rows,special=[]){
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
  for(const a of rows){
-  let pad=max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
+  let pad=a.protectedCell?0:max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
   if(x>=r||y>=b)continue;
   const samples=[];
   const lum=i=>(77*d[4*i]+150*d[4*i+1]+29*d[4*i+2])>>8;
@@ -119,7 +119,7 @@ function erase(c,rows,special=[]){
   for(let j=y;j<b;j++)for(let i=x;i<r;i++){
    const k=j*w+i;
    const inner=i>=a.x-1&&i<=a.x+a.w&&j>=a.y-1&&j<=a.y+a.h;
-   if(dense&&inner||abs(lum(k)-base)>(inner?16:31))mask[k]=1;
+   if(dense&&inner||dense&&a.prob&&base<95&&range<32&&!a.protectedCell&&j>=a.y+a.h&&lum(k)<base+12||abs(lum(k)-base)>(inner?16:31))mask[k]=1;
   }
  }
  for(const item of special)for(const i of item.dots)mask[i]=1;

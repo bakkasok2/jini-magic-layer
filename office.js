@@ -318,7 +318,7 @@ function textRuns(ctx,body,shape,layoutShape,master,colors,w,h,k,meta){
       const size=clamp(num(find('sz'),'sz',title?3600:1800)*pt/100,1,4096);
       const fontName=attr(findEl('ea'),'typeface')||attr(findEl('latin'),'typeface');
       const family=window.JiniFonts?.family(fontName)||'JiniSans',weight=yes(find('b'),'b')||/bold|굵게/i.test(fontName)?700:/light/i.test(fontName)?300:400,italic=yes(find('i'),'i');
-      const font=/^Arial Black$/i.test(fontName)?'900 '+size+'px "Arial Black", JiniSans':/맑은 고딕|Malgun Gothic/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Malgun Gothic", JiniSans':window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
+      const font=/^Arial Black$/i.test(fontName)?'900 '+size+'px "Arial Black", JiniSans':/맑은 고딕|Malgun Gothic/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Malgun Gothic", JiniSans':/^(바탕|Batang)$/i.test(fontName)?(italic?'italic ':'')+weight+' '+size+'px "Batang", JiniSerif':window.JiniFonts?.font(size,family,weight,italic)||weight+' '+size+'px '+family;
       const ink=color(findEl('solidFill'),colors,color(fontRef,colors,'#'+(colors.tx1||'000000')));
       const tracking=num(find('spc'),'spc')*pt/100;
       runs.push({value,font,size,ink,tracking,weight,italic,family:fontName||family,latin:attr(findEl('latin'),'typeface')||fontName||family,underline:attr(find('u'),'u','none')!=='none'});

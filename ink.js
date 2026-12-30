@@ -1,0 +1,151 @@
+(()=>{
+'use strict';
+const {floor,ceil,min,max,round,abs}=Math;
+function intersect(a,b){return max(0,min(a.x+a.w,b.x+b.w)-max(a.x,b.x))*max(0,min(a.y+a.h,b.y+b.h)-max(a.y,b.y))}
+function plan(c,strict=false){
+ const w=c.width,h=c.height,n=w*h,p=c.getContext('2d').getImageData(0,0,w,h).data,L=new Uint8Array(n),m=new Uint8Array(n),s=new Float64Array((w+1)*(h+1)),u=w+1;
+ for(let y=0,k=0;y<h;y++){
+  let sum=0;
+  for(let x=0;x<w;x++,k++){sum+=L[k]=(77*p[k*4]+150*p[k*4+1]+29*p[k*4+2])>>8;s[(y+1)*u+x+1]=s[y*u+x+1]+sum}
+ }
+ const r=max(5,round(h*.017));
+ for(let y=0,k=0;y<h;y++){
+  const T=max(0,y-r),B=min(h,y+r+1);
+  for(let x=0;x<w;x++,k++){
+   const a=max(0,x-r),b=min(w,x+r+1),avg=(s[B*u+b]-s[B*u+a]-s[T*u+b]+s[T*u+a])/((b-a)*(B-T));
+   const d=L[k]-avg;
+   m[k]=strict?(L[k]<73?1:L[k]>220&&d>20?2:0):d< -41&&L[k]<115?1:d>38&&L[k]>190?2:0;
+  }
+ }
+ const parts=[],lines=[],small=max(2,h*.003);
+ PixelOps.components(m,w,h,3,n*.01,(a)=>{
+  const W=a.r-a.x,H=a.b-a.y;
+  if(H<small||H>h*.13||W>h*.16||W>H*5||H>W*10||a.count<W*H*.10)return;
+  parts.push({...a,H,W})
+ });
+ parts.sort((a,b)=>b.H-a.H||a.x-b.x);
+ for(const a of parts){
+  let target=null,best=1e4;
+  for(const b of lines){
+   if(b.c!==a.c)continue;
+   const H=b.b-b.y,dy=abs(a.y+a.b-b.y-b.b)/2,dx=max(0,a.x-b.r,b.x-a.r);
+   if(a.H>H*1.5||H>a.H*6||dy>H*.46||dx>H*.67||max(a.b,b.b)-min(a.y,b.y)>1.21*max(H,a.H)||a.H<H*.36&&dx>H*.30)continue;
+   if(dx+dy<best){best=dx+dy;target=b}
+  }
+  if(!target){lines.push({...a,pieces:1});continue}
+  target.x=min(a.x,target.x);target.r=max(a.r,target.r);target.y=min(a.y,target.y);target.b=max(a.b,target.b);target.pieces++;target.count+=a.count
+ }
+ lines.sort((a,b)=>a.x-b.x);
+ for(let a of lines){
+  if(a.skip)continue;
+  for(const b of lines){
+   if(b===a||b.skip||a.c!==b.c||b.x<a.x||b.x-a.r>max(a.b-a.y,b.b-b.y)*.78)continue;
+   const H=max(a.b-a.y,b.b-b.y);
+   if(max(a.b,b.b)-min(a.y,b.y)>H*1.21||min(a.b,b.b)-max(a.y,b.y)<.22*H)continue;
+   a.r=max(a.r,b.r);a.y=min(a.y,b.y);a.b=max(a.b,b.b);a.count+=b.count;a.pieces+=b.pieces;b.skip=true
+  }
+ }
+ const out=[];
+ for(const a of lines){
+  const H=a.b-a.y,W=a.r-a.x;
+  if(a.skip||H<max(7,h*.011)||H>h*.14||W<H*1.15||a.pieces<3||a.count<W*H*.11||a.count>W*H*.62)continue;
+  let strokes=0,prev=false,peak=0;
+  for(let x=a.x;x<a.r;x++){
+   let count=0;for(let y=a.y;y<a.b;y++)if(m[y*w+x]===a.c)count++;
+   if(count>H*.49&&!prev)strokes++;prev=count>H*.49;peak=max(count,peak)
+  }
+  if(strokes<2||peak<.58*H)continue;
+  out.push({x:a.x,y:a.y,w:W,h:H,invert:a.c===2,strokes})
+ }
+ if(!strict){
+   const high=plan(c,true).filter(a=>a.strokes>=3&&a.w>a.h*1.7);
+   for(const a of high){
+    if(a.skip)continue;
+    for(const b of high){
+     const gap=b.x-a.x-a.w;
+     if(b.skip||a===b||a.invert!==b.invert||gap<0||gap>a.h*1.15||abs(a.y-b.y)>a.h*.18||abs(a.h-b.h)>a.h*.26)continue;
+     a.w=b.x+b.w-a.x;a.h=max(a.y+a.h,b.y+b.h)-min(a.y,b.y);a.y=min(a.y,b.y);a.strokes+=b.strokes;b.skip=true;
+    }
+   }
+   return high.filter(a=>!a.skip).concat(out.filter(b=>!high.some(a=>intersect(a,b)>.45*min(a.w*a.h,b.w*b.h))))
+ }
+ return out.sort((a,b)=>a.y-b.y||a.x-b.x)
+}
+
+// 인식된 각 줄에 대해 배경색과 글자색 분리. 모든 줄의 획을 한 번에 복원한다.
+function erase(c,rows,special=[]){
+ const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
+ for(const a of rows){
+  let pad=max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
+  if(x>=r||y>=b)continue;
+  const samples=[];
+  const lum=i=>(77*d[4*i]+150*d[4*i+1]+29*d[4*i+2])>>8;
+  for(let i=x;i<r;i++)samples.push(lum(y*w+i),lum((b-1)*w+i));
+  samples.sort((a,b)=>a-b);
+  const base=samples[floor(samples.length/2)];
+  let dense=a.verified||a.ink;
+  for(let j=y;j<b;j++)for(let i=x;i<r;i++){
+   const k=j*w+i;
+   const inner=i>=a.x-1&&i<=a.x+a.w&&j>=a.y-1&&j<=a.y+a.h;
+   if(dense&&inner||abs(lum(k)-base)>(inner?16:31))mask[k]=1;
+  }
+ }
+ for(const item of special)for(const i of item.dots)mask[i]=1;
+ const grow=PixelOps.expand(mask,w,h,1);
+ const result=PixelOps.heal(d,grow,w,h);
+ return PixelOps.canvas(w,h,result)
+}
+async function recover(c,rows,exclude,status){
+ const all=plan(c),used=[],pending=[],add=[],g=c.getContext('2d'),w=c.width,h=c.height;
+ const area=b=>b.w*b.h;
+ const touches=(a,b)=>intersect(a,b)>.38*min(area(a),area(b));
+ const fits=(a,t)=>intersect(a,t)>.62*area(a)&&t.h<1.42*a.h&&t.w<1.18*a.w;
+ const spans=all.filter(a=>a.w>1.42*a.h&&!exclude.some(b=>touches(a,b))).sort((a,b)=>b.strokes-a.strokes);
+ const originals=rows.slice();
+ let tries=0;
+ for(const a of spans){
+  if(used.some(b=>touches(a,b)))continue;
+  const hits=originals.filter(r=>!r.replaced&&touches(a,r));
+  if(hits.length===1&&fits(a,hits[0])&&hits[0].confidence>=76&&hits[0].w>=.87*a.w&&hits[0].h>=a.h*.77){
+   const r=hits[0];
+   if(a.w>=r.w*.99&&a.h>=r.h*.98)Object.assign(r,a,{ink:true});
+   used.push(a);continue
+  }
+  if(a.h>h*.095||a.strokes<3&&a.w<2*a.h||hits.some(r=>r.w>1.35*a.w&&r.h<=1.3*a.h&&r.confidence>75))continue;
+  if(tries>=38){pending.push(a);continue}
+  status('글줄 대조 및 확대 인식 '+(++tries)+' / '+min(spans.length,38));
+  const crop=g.getImageData(a.x,a.y,a.w,a.h),p=crop.data,values=new Uint8Array(p.length/4),hist=new Uint32Array(256);
+  for(let i=0;i<values.length;i++){values[i]=(p[4*i]*77+p[4*i+1]*150+p[4*i+2]*29)>>8;hist[values[i]]++}
+  const q=f=>{let k=0;for(let i=0;i<256;i++)if((k+=hist[i])>=values.length*f)return i;return 255};
+  const lo=q(.055),hi=q(.945),delta=hi-lo;
+  if(delta<42)continue;
+  const sub=Engine.make(a.w,a.h);
+  for(let i=0;i<values.length;i++){
+   const z=(a.invert?hi-values[i]:values[i]-lo)/delta;
+   p[4*i]=p[4*i+1]=p[4*i+2]=min(255,max(0,round((z-.18)*420)))
+  }
+  sub.getContext('2d').putImageData(crop,0,0);
+  const factor=min(5,52/a.h,2600/a.w),W=round(a.w*factor),H=round(a.h*factor);
+  const input=Engine.make(W+60,H+44),ctx=input.getContext('2d');
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,input.width,input.height);
+  ctx.drawImage(sub,30,22,W,H);
+  let lines=[];
+  try{lines=await JiniOCR.read(input,7)}catch{}
+  const text=lines.map(r=>r.text).join(' ').trim(),confidence=lines.reduce((n,r)=>n+r.confidence,0)/max(1,lines.length);
+  const len=Array.from(text).reduce((n,l)=>n+(/[가-힣]/.test(l)?.95:l===' '?.26:.55),0);
+  const fitsText=len*a.h/a.w;
+  const plausible=confidence>=(a.strokes>=8&&delta>95?32:55)&&/[가-힣0-9a-zA-Z]/.test(text)&&fitsText>.48&&fitsText<1.65&&(!/^[^가-힣0-9]+$/.test(text)||confidence>=81);
+  if(!plausible||hits.length&&hits.every(r=>r.confidence>confidence+12)&&hits.some(r=>fits(a,r))){
+   if(!hits.some(r=>fits(a,r)))pending.push(a);
+   continue
+  }
+  if(hits.some(r=>r.w>1.35*a.w&&r.h<1.4*a.h&&r.confidence>=60)){pending.push(a);continue}
+  if(hits.some(r=>intersect(r,a)<.45*area(r)&&r.confidence>65)){pending.push(a);continue}
+  for(const r of hits)r.replaced=true;
+  add.push({...a,text,confidence,ink:true});used.push(a)
+ }
+ const result=[...add,...originals.filter(r=>!r.replaced&&!add.some(b=>touches(r,b)))].sort((a,b)=>a.y-b.y||a.x-b.x);
+ return {rows:result,pending:pending.filter(a=>!result.some(r=>fits(a,r))),more:add.length}
+}
+window.JiniInk={plan,intersect,erase,recover};
+})();

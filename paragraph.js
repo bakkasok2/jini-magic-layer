@@ -59,7 +59,7 @@ function merge(layers){
   }
   const words=[];
   layers.forEach((l,i)=>{
-    if(l.type!=='text'||!l.text?.trim()||l.text.includes('\n')||!l.format?.size||l.native||l.hidden||l.format.rotation||!l.canvas||l.mergedCount)return;
+    if(l.type!=='text'||!l.text?.trim()||l.text.includes('\n')||!l.format?.size||l.native||l.cell||l.hidden||l.format.rotation||!l.canvas||l.mergedCount)return;
     words.push({...l,layer:l,index:i,zone:zone(l),em:l.format.size});
   });
   if(words.length<2)return layers.slice();

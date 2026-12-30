@@ -99,6 +99,9 @@ const reviewMode=mode=>['objects','textOnly','residual'].includes(mode);
 function viewLayers(s,mode){
  return s.layers.filter(l=>mode==='objects'?['object','panel'].includes(l.type):mode==='textOnly'?l.type==='text'&&l.text?.trim():mode==='residual'?l.type==='text'&&!l.text?.trim():mode==='bg'?l.type==='background':!l.hidden)
 }
+const hasArea=b=>b&&Number.isFinite(b.x+b.y+b.w+b.h)&&b.w>0&&b.h>0;
+const residualAreas=s=>[...(s.plan?.residue||[]),...(s.scan||[])].filter(hasArea);
+const needsArea=s=>s.plan?.pending?.length||residualAreas(s).length;
 function renderView(s,mode,ctx,matte){
  ctx.clearRect(0,0,s.w,s.h);
  if(mode==='plan'){
@@ -106,7 +109,10 @@ function renderView(s,mode,ctx,matte){
   const outline=(b,color)=>{ctx.fillStyle=color+'15';ctx.strokeStyle=color;ctx.lineWidth=Math.max(1.5,s.w/800);ctx.fillRect(b.x,b.y,b.w,b.h);ctx.strokeRect(b.x,b.y,b.w,b.h)};
   for(const b of s.plan?.cells||[])outline(b,'#2169ed');
   for(const b of s.layers)if(b.type==='text')outline(b,b.needsReview?'#e18200':'#078753');
-  for(const b of s.plan?.pending||[])outline(b,'#dc2929');
+  for(const b of s.plan?.pending||[])if(hasArea(b))outline(b,'#dc2929');
+  ctx.save();ctx.setLineDash([7,3]);
+  for(const b of residualAreas(s))outline(b,'#9a16c9');
+  ctx.restore();
   return
  }
  if(mode==='orig'){ctx.drawImage(s.original,0,0);return}
@@ -131,7 +137,7 @@ function refresh(){
  let s=S();if(!s)return;
  for(const id in viewLabels){$(id).classList.toggle('active',id===view);$(id).setAttribute('aria-pressed',String(id===view))}
  $('matteLabel').hidden=!reviewMode(view);
- $('viewStat').textContent=view==='plan'?'표 '+(s.plan?.cells?.length||0)+'칸 · 미확인 '+(s.plan?.pending?.length||0)+'곳':view==='orig'?'원본 보존':view==='result'?'표시 '+viewLayers(s,view).length+'개':(view==='residual'?'후보 ':'전체 ')+viewLayers(s,view).length+'개';
+ $('viewStat').textContent=view==='plan'?'표 '+(s.plan?.cells?.length||0)+'칸 · 미인식 '+(s.plan?.pending?.length||0)+' · 잔여 '+residualAreas(s).length:view==='orig'?'원본 보존':view==='result'?'표시 '+viewLayers(s,view).length+'개':(view==='residual'?'후보 ':'전체 ')+viewLayers(s,view).length+'개';
  board.setAttribute('aria-label',(index+1)+'장 '+viewLabels[view]);
  $('undo').disabled=!s.history.length;$('cutTools').hidden=!tool;$('edgeChoice').hidden=tool!=='split';document.querySelector('.bottom').hidden=!!tool;
  $('num').textContent=s.layers.length;$('layers').replaceChildren();
@@ -158,7 +164,7 @@ board.onpointermove=e=>{if(!drag||!L())return;let p=pos(e),l=L();if(!drag.saved)
 board.onpointerup=board.onpointercancel=()=>{if(drag){drag=null;refresh()}};
 function props(){
  let l=L(),p=$('properties');p.replaceChildren();
- if(!l&&view==='plan'){p.textContent='파랑은 표 칸, 초록은 글상자, 주황은 교정 권장, 빨강은 미인식 후보입니다. 영역 인식으로 놓친 글자를 추가할 수 있습니다.';return}
+ if(!l&&view==='plan'){p.textContent='파랑은 표 칸, 초록은 글상자, 주황은 교정 권장, 빨강은 미인식 후보, 보라색 점선은 잔여 의심 영역입니다. 배경이나 개체에서 영역 인식으로 교정하세요.';return}
  if(!l){p.textContent=reviewMode(view)?(view==='residual'?'인식하지 못한 글자 후보입니다. 배경과 그림 속에 남은 문구도 확인하세요. ':'')+'검수 보기에는 숨긴 레이어도 표시됩니다. 목록에서 선택하면 편집할 수 있습니다.':'레이어를 선택해 이동하거나 크기를 조정하세요.';return}
  p.append(el('b',typ(l)+'　'+l.w+' × '+l.h+' px'));
  if(l.type!=='background'){
@@ -201,8 +207,8 @@ async function readArea(l,partial){
    l.canvas=Precise.cleanBase(l.canvas,[],[{x:(x-l.x)*a,y:(y-l.y)*b,w:w*a,h:h*b,pad:0}]).canvas;
    s.layers=s.layers.filter(v=>v.type!=='text'||v.x+v.w/2<x||v.x+v.w/2>x+w||v.y+v.h/2<y||v.y+v.h/2>y+h);if(s.plan){
     const inside=b=>b.x+b.w/2>=x&&b.x+b.w/2<=x+w&&b.y+b.h/2>=y&&b.y+b.h/2<=y+h;
-    s.plan={...s.plan,pending:s.plan.pending.filter(b=>!inside(b))};
-    u.cell=s.plan.cells.find(b=>x+w/2>=b.x&&x+w/2<=b.x+b.w&&y+h/2>=b.y&&y+h/2<=b.y+b.h)
+    s.plan={...s.plan,pending:(s.plan.pending||[]).filter(b=>!inside(b)),residue:(s.plan.residue||[]).filter(b=>!inside(b))};
+    u.cell=s.plan.cells?.find(b=>x+w/2>=b.x&&x+w/2<=b.x+b.w&&y+h/2>=b.y&&y+h/2<=b.y+b.h)
    }
    pick=s.layers.push(u)-1
   }
@@ -258,10 +264,16 @@ function auditSlides(){
   let notes=[];
   if(s.plan?.cells?.length)notes.push('표 '+s.plan.cells.length+'칸 · 셀 글상자 '+live.filter(l=>l.cell).length+'개');
   if(s.plan?.pending?.length)notes.push('미인식 의심 '+s.plan.pending.length+'곳');
+  if(s.plan?.residue?.length)notes.push('잔여 의심 '+s.plan.residue.length+'곳');
+  if(Number.isFinite(s.plan?.verifiedCount))notes.push('교정본 '+s.plan.verifiedCount+'행');
   if(s.plan?.more)notes.push('추가 인식 '+s.plan.more+'개');
   if(s.mismatch)notes.push('참고본 불일치 · 적용 제외');if(s.failed)notes.push('처리 실패 · 원본 유지');
   if(s.estimated)notes.push('평면 이미지 추정 · 윤곽 확인');
-  if(s.scan?.length)notes.push('잔여 글자 확인 '+s.scan.length+'건 '+s.scan.slice(0,4).map(r=>r.label+' 「'+r.text.slice(0,20)+'」').join(', '));
+  if(s.scan?.length){
+   const marks=s.scan.filter(hasArea);
+   if(marks.length)notes.push('추가 검사 후보 '+marks.length+'건 '+marks.slice(0,3).map(r=>r.label+' 「'+r.text.slice(0,20)+'」').join(', '));
+   if(marks.length<s.scan.length)notes.push('잔여 검사 실패 · 재검사 필요')
+  }
   if(live.some(l=>l.needsReview))notes.push('인식 확인 필요');else if(s.ocr)notes.push('자동 인식 검토');if(!txt)notes.push('글상자 없음');
   if(!live.some(l=>l.type==='background'))notes.push('배경 숨김');
   if(live.some(l=>l.type==='text'&&!l.text))notes.push('이미지 글자 남음');
@@ -272,7 +284,7 @@ function auditSlides(){
 function reviewSlides(saving){
  const list=auditSlides(),bad=list.filter(l=>l.warn);
  if(saving&&!bad.length)return exportPpt();
- modal('전체 '+list.length+'장 검수','<p>글상자가 있는 슬라이드 <b>'+list.filter(l=>l.txt).length+' / '+list.length+'장</b> · 확인 필요 '+bad.length+'장</p><p>아래에서 슬라이드를 선택해 확인하세요. 자동 검사는 표시 중인 개체 수를 세며 오탈자와 윤곽은 직접 확인해야 합니다.</p><div id="auditList" style="max-height:45vh;overflow:auto"></div>',[['닫기',()=>{}],[bad.length?'현재 상태로 저장':'PPTX 저장',exportPpt]]);
+ modal('전체 '+list.length+'장 검수','<p>글상자 생성 <b>'+list.filter(l=>l.txt).length+' / '+list.length+'장</b> · 확인 필요 '+bad.length+'장</p><p>글상자 수만으로 누락 여부를 알 수 없습니다. 의심 영역이 있는 장을 선택하면 원본 위에 해당 위치가 표시됩니다.</p><div id="auditList" style="max-height:45vh;overflow:auto"></div>',[['닫기',()=>{}],[bad.length?'현재 상태로 저장':'PPTX 저장',exportPpt]]);
  const area=$('auditList');
  area.before(btn(includeObjects()?'배경·개체 잔여 글자 검사':'배경 잔여 글자 검사',()=>{
   $('modal').close();run(async()=>{await LayerGraph.inspect(slides,viewPNG,progress);$('busy').close();reviewSlides(false)})
@@ -284,13 +296,14 @@ function reviewSlides(saving){
    download(file,safe(base)+'_'+(index+1)+'_검수.pptx')
   })
  }));
- area.before(el('p','잔여 검사 '+slides.filter(s=>s.scan).length+' / '+slides.length+'장 · OCR 후보만 표시하며 미검출 글자가 있을 수 있습니다. 검수용 PPTX의 분리 화면은 숨긴 개체도 포함합니다.'));
+ area.before(el('p','추가 잔여 검사 '+slides.filter(s=>s.scan?.every(hasArea)).length+' / '+slides.length+'장 · 자동 검사가 놓친 글자가 있을 수 있습니다. 검수용 PPTX는 숨긴 개체도 포함합니다.'));
  for(let item of list){
-  let button=btn((item.i+1)+'장　개체 '+(item.images+item.panels)+' · 글상자 '+item.txt+(item.warn?'　'+item.warn:''),()=>{$('modal').close();select(item.i)});
+  const slide=slides[item.i],inspect=needsArea(slide);
+  let button=btn((item.i+1)+'장　개체 '+(item.images+item.panels)+' · 글상자 '+item.txt+(item.warn?'　'+item.warn:''),()=>{$('modal').close();view=inspect?'plan':'result';select(item.i)});
   button.style.cssText='display:block;text-align:left;width:100%;height:auto;white-space:normal;line-height:1.6;padding:8px;color:'+(item.warn?'#a63d14':'#272445');
-  const slide=slides[item.i];
-  button.append(el('small','　'+(slide.method||'예제')+(slide.scan&&!slide.scan.length?' · 잔여 후보 없음':'')));
-  button.title=(slide.trace||[]).join(' → ');if(button.title)button.append(el('small',button.title));
+  if(inspect)button.append(el('strong','인식 영역 보기 ›'));
+  button.append(el('small','　'+(slide.method||'예제')+(slide.scan&&!slide.scan.length?' · 추가 검사에서 미검출':'')));
+  button.title=(slide.trace||[]).join(' → ');
   $('auditList').append(button)
  }
 }

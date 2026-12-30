@@ -54,3 +54,8 @@
 #editor #cutGuide{text-align:center}
 #auditList small{display:block;color:#585771;overflow-wrap:anywhere}
 #editor #info{max-height:68px;overflow:auto}
+
+#auditList button{overflow-wrap:anywhere;min-width:0}
+#auditList strong{display:block;color:#5534ca;font-size:13px}
+#viewStat{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:520px){#modal{padding:16px}#opts{flex-wrap:wrap}#auditList{max-height:36dvh!important}}

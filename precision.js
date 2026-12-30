@@ -20,10 +20,10 @@ function textLayer(t){
   return {width,top,bot}
  }
  let size=t.size||h*.90,ms=metrics(size);
- size*=min(1,w/ms.width*1.055,(h*.98)/max(1,ms.top+ms.bot));
+ size*=min(1,w/max(1,ms.width)*1.055,h/max(1,ms.top+ms.bot));
  ms=metrics(size);
- let spacing=t.spacing??max(-.065*size,min(.1*size,(w-ms.width-1)/max(1,text.length-1)));
- let left=(w-ms.width-spacing*(text.length-1))/2,base=(h+ms.top-ms.bot)/2;
+ let spacing=t.spacing??max(-.065*size,min(.1*size,(w-ms.width)/max(1,Array.from(text).length-1)));
+ let left=(w-ms.width-spacing*(Array.from(text).length-1))/2,base=(h+ms.top-ms.bot)/2;
  for(let r of runs){font(r,size);g.fillStyle=r.color||color;for(let ch of r.text){g.fillText(ch,left,base);left+=g.measureText(ch).width+spacing}}
  return {...block(x,y,w,h,text.slice(0,50),'text',c),text,format:{size,weight,color,family,runs,spacing,baseW:w,baseH:h,align:'center'}}
 }
@@ -142,13 +142,67 @@ function cleanBase(c,panels,boxes,art=[]){
  }
  return block(0,0,w,h,'배경','background',canvas(w,h,healed))
 }
+// 문자와 인접 배경을 따로 표집한다. 갈색 카드 위의 검정, 붉은 카드 위의 노랑처럼
+// 화면 전체 밝기만으로 극성을 알 수 없는 경우에도 두 집단 간의 거리를 비교한다.
+const sampleFont=make(1,1), probe=context(sampleFont);
 function style(src,w,h,b){
- let rgb=[],n=0;
- for(let j=max(0,b.y-2);j<min(h,b.y+b.h+2);j++)for(let i=max(0,b.x-1);i<min(w,b.x+b.w+1);i++){
-  let k=j*w+i;rgb.push(k);n+=light(src,k)
+ const x=max(0,floor(b.x)),y=max(0,floor(b.y)),R=min(w,ceil(b.x+b.w)),B=min(h,ceil(b.y+b.h));
+ const W=R-x,H=B-y,text=String(b.text||'').trim();
+ const fallback={color:'#171717',family:'JiniSans',weight:400,size:max(1,b.h)};
+ if(W<1||H<1)return fallback;
+ const hist=new Uint32Array(256),edge=new Uint32Array(256);
+ let count=0;
+ for(let j=max(0,y-2);j<min(h,B+2);j++)for(let i=max(0,x-2);i<min(w,R+2);i++){
+  const v=light(src,j*w+i);
+  if(i>=x&&j>=y&&i<R&&j<B)hist[v]++;else{edge[v]++;count++}
  }
- let dark=n/rgb.length>133;rgb.sort((i,j)=>light(src,i)-light(src,j));let p=rgb[floor(rgb.length*(dark?.055:.945))]*4;
- return {color:hex(src.slice(p,p+3)),weight:b.h>h*.045?700:500,size:b.h*(/^[\d.,%]+$/.test(b.text)?1.23:1.04)}
+ const q=(a,n)=>{let t=0;for(let i=0;i<256;i++){t+=a[i];if(t>n)return i}return 255};
+ const bg=count?q(edge,count*.5):q(hist,W*H*.5);
+ const lo=q(hist,W*H*.026),hi=q(hist,W*H*.974),dark=bg-lo>=hi-bg;
+ const fg=dark?lo:hi,contrast=max(1,abs(bg-fg));
+ const alpha=new Float32Array(W*H),sum=[0,0,0];
+ let total=0,left=W,right=0,top=H,bottom=0;
+ for(let j=0,k=0;j<H;j++)for(let i=0;i<W;i++,k++){
+  const pos=(j+y)*w+x+i;
+  let v=(light(src,pos)-bg)*(dark?-1:1)/contrast;
+  alpha[k]=max(0,min(1,(v-.13)/.87));
+  if(v>.48){left=min(left,i);right=max(right,i+1);top=min(top,j);bottom=max(bottom,j+1)}
+  if(v>.93&&v<1.23){for(let a=0;a<3;a++)sum[a]+=src[pos*4+a];total++}
+ }
+ const width=right-left,height=bottom-top;
+ if(total)fallback.color=hex(sum.map(v=>v/total));
+ if(!text||contrast<15||height<5||width<3||text.length>170)return fallback;
+ // 네 가지 한글 글꼴/굵기 후보를 같은 잉크 영역에 맞춰 획의 분포와 농도를 비교한다.
+ const rows=min(32,height),cols=min(420,width),target=new Float32Array(rows*cols);
+ let coverage=0;
+ for(let j=top;j<bottom;j++)for(let i=left;i<right;i++){
+  const v=alpha[j*W+i];coverage+=v;
+  target[floor((j-top)*rows/height)*cols+floor((i-left)*cols/width)]+=v*rows*cols/(height*width)
+ }
+ coverage/=height*width;
+ let best=Infinity,result=fallback;
+ for(const family of ['JiniSans','JiniSerif'])for(const weight of [400,700]){
+  const face=family==='JiniSans'?'"Malgun Gothic", JiniSans':'"Batang", JiniSerif';
+  const font=weight+' 48px '+face;
+  probe.font=font;
+  const m=probe.measureText(text),inkH=m.actualBoundingBoxAscent+m.actualBoundingBoxDescent,inkW=m.actualBoundingBoxLeft+m.actualBoundingBoxRight;
+  if(!(inkH>0&&inkW>0))continue;
+  sampleFont.width=cols;sampleFont.height=rows;
+  probe.font=font;probe.scale(cols/inkW,rows/inkH);
+  probe.fillText(text,m.actualBoundingBoxLeft,m.actualBoundingBoxAscent);
+  const pix=probe.getImageData(0,0,cols,rows).data;
+  let mass=0,loss=0;
+  for(let i=0;i<target.length;i++){
+   const v=pix[i*4+3]/255;mass+=v;loss+=abs(v-min(1,target[i]))
+  }
+  const ratio=width/height*inkH/inkW;
+  const score=loss/target.length+abs(mass/target.length-coverage)*.65+min(.5,abs(1-ratio))*.26+(family==='JiniSerif'?.024:0);
+  if(score<best){
+   best=score;
+   result={color:fallback.color,family,weight,size:min(48*height/inkH,48*width/inkW*1.065,height*1.5)}
+  }
+ }
+ return result
 }
 function figures(src,w,h,cards){
  const result=[];

@@ -10,7 +10,7 @@ function flatten(s){
  s.layers=[{type:'background',name:'배경 이미지',x:0,y:0,w:s.w,h:s.h,canvas},...boxes];
  return s
 }
-function erase(canvas,rows,cards=[]){
+function gridErase(canvas,rows,cards=[]){
  const w=canvas.width,h=canvas.height,src=canvas.getContext('2d').getImageData(0,0,w,h).data;
  const mask=new Uint8Array(w*h),{max,min,round}=Math;
  for(const b of rows){
@@ -31,6 +31,7 @@ function erase(canvas,rows,cards=[]){
  const filled=PixelOps.heal(src,PixelOps.expand(mask,w,h,1),w,h);
  return PixelOps.canvas(w,h,filled)
 }
+function erase(c,rows,cards=[]){return JiniInk.erase(c,rows,cards)}
 // 밝은 안내판의 네 변을 추정해 글자만 수평으로 읽고 좌표를 되돌린다.
 async function tilt(c,src,status){
  const {width:w,height:h}=c,mask=new Uint8Array(w*h),found=[],{min,max,round,abs,floor,ceil}=Math;
@@ -88,8 +89,8 @@ async function tilt(c,src,status){
    const text=rs.map(r=>r.text).join(' ').trim(),confidence=rs.length?Math.round(rs.reduce((a,b)=>a+b.confidence,0)/rs.length):0;
    if(!text||confidence<32||!/[가-힣0-9]/.test(text))continue;
    let x=left+ww/2,y=start+hh/2;
-   const color=Precise.style(data,W,H,{x:left,y:start,w:ww,h:hh,text}).color;
-   boxes.push({x:round(p.x+x+K*y-ww/2),y:round(p.y+y+M*x-hh/2),w:ww,h:hh,text,confidence,color,rotation:Math.atan(M)*180/Math.PI})
+   const style=Precise.style(data,W,H,{x:left,y:start,w:ww,h:hh,text});
+   boxes.push({x:round(p.x+x+K*y-ww/2),y:round(p.y+y+M*x-hh/2),w:ww,h:hh,text,confidence,...style,rotation:Math.atan(M)*180/Math.PI})
   }
   if(boxes.length===lines.length){
    const dots=[];
@@ -115,11 +116,11 @@ function tiltedLayers(card){
   const text=lines.map(b=>b.text).join('\n'),step=h/lines.length;
   let size=step;
   for(const [j,b] of lines.entries()){
-   const l=Precise.textLayer({...b,size:b.h*1.04,weight:700});
+   const l=Precise.textLayer({...b,size:b.size||b.h*1.04,weight:b.weight||700});
    size=Math.min(size,l.format.size);
    g.drawImage(l.canvas,-b.w,2*(b.y-y)-h,2*b.w,2*b.h)
   }
-  return {x:x+(w-ww)/2,y:y+(h-hh)/2,w:ww,h:hh,canvas,name:text.slice(0,40),text,type:'text',needsReview:true,tiltBox:{w,h,ww,hh},format:{color:a.color,family:'JiniSans',size,weight:700,align:'center',rotation:a.rotation,baseW:w,baseH:h,lineHeight:step}}
+  return {x:x+(w-ww)/2,y:y+(h-hh)/2,w:ww,h:hh,canvas,name:text.slice(0,40),text,type:'text',needsReview:true,tiltBox:{w,h,ww,hh},format:{color:a.color,family:a.family||'JiniSans',size,weight:a.weight||700,align:'center',rotation:a.rotation,baseW:w,baseH:h,lineHeight:step}}
  })
 }
 async function process(s,ref,options){return JiniFlow.process(s,ref,options,readFlat)}
@@ -149,17 +150,37 @@ async function readFlat(s,{status,ocr,summary,mixed}){
  s.plan={cells,reads,pending:[...extra.pending,...reads.filter(a=>!a.text).map(a=>a.cell)],more:extra.rows.length};
  s.trace.push('셀별 판독','누락 영역 재검사');
 
- const selected=rows.filter(outside).filter(r=>!cards.some(b=>b.inside(r.x+r.w/2,r.y+r.h/2))).filter(b=>b.text?.trim()&&b.confidence>=32&&b.w>2&&b.h>3&&b.x>=0&&b.y>=0&&b.x<s.w&&b.y<s.h);
- if(selected.length||cards.length||reads.length){
+ const baseRows=rows.filter(outside).filter(r=>!cards.some(b=>b.inside(r.x+r.w/2,r.y+r.h/2))).filter(b=>b.text?.trim()&&b.confidence>=32&&b.w>2&&b.h>3&&b.x>=0&&b.y>=0&&b.x<s.w&&b.y<s.h);
+ const arc=await JiniArc.read(c,status).catch(()=>({boxes:[],areas:[],dots:[]}));
+ const inArc=b=>arc.areas.some(a=>JiniInk.intersect(a,b)>.22*Math.min(a.w*a.h,b.w*b.h));
+ const revised=cells.length?{rows:baseRows.filter(b=>!inArc(b)),more:0,pending:[]}:await JiniInk.recover(c,baseRows.filter(b=>!inArc(b)),[...cells,...arc.areas,...cards.flatMap(a=>a.boxes)],status);
+ const selected=revised.rows;
+ s.plan.more+=revised.more;s.plan.pending.push(...revised.pending);
+ s.trace.push('글줄 대조','곡선 글자 '+arc.boxes.length+'개');
+ if(selected.length||cards.length||reads.length||arc.boxes.length){
   const boxes=selected.map(r=>{
    const b={...r,x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.w),h:Math.round(r.h)};
    return {...Precise.textLayer({...Precise.style(src,s.w,s.h,b),...b}),confidence:b.confidence,needsReview:b.confidence<80}
   });
   status('글자 흔적 복원 및 문단 정리');
-  const text=[...JiniParagraph.merge(boxes),...cards.flatMap(tiltedLayers),...reads.filter(r=>r.text).map(JiniCells.layer)];
-  s.layers[0].canvas=erase(c,selected,cards);JiniCells.clear(s.layers[0].canvas,c,reads);s.layers.push(...text);
+  const text=[...JiniParagraph.merge(boxes),...arc.boxes,...cards.flatMap(tiltedLayers),...reads.filter(r=>r.text).map(JiniCells.layer)];
+  s.layers[0].canvas=(cells.length?gridErase:erase)(c,selected,[...cards,arc]);JiniCells.clear(s.layers[0].canvas,c,reads);s.layers.push(...text);
   s.trace.push('글자 제거','문단 정리')
  }
+ const remaining=()=>JiniInk.plan(s.layers[0].canvas).filter(a=>a.strokes>=4&&a.w>a.h*2.2);
+ // 다시 읽은 줄도 글상자를 만든 경우에만 지운다.
+ if(!cells.length&&remaining().length){
+  const clean=s.layers[0].canvas;
+  const retryRows=await JiniInk.recover(clean,[],[...cells,...s.layers.slice(1)],status);
+  const fresh=retryRows.rows.filter(r=>r.confidence>=74&&r.strokes>=4);
+  if(fresh.length){
+   const extraBoxes=fresh.map(r=>({...Precise.textLayer({...Precise.style(src,s.w,s.h,r),...r}),confidence:r.confidence,needsReview:true}));
+   s.layers[0].canvas=erase(clean,fresh);
+   s.layers.push(...extraBoxes);s.plan.more+=fresh.length;
+  }
+ }
+ s.plan.residue=remaining();
+ s.trace.push('잔여 후보 '+s.plan.residue.length+'곳');
  s.ocr=true;s.method=summary(s)+(cells.length?" · 표 "+cells.length+"칸":"")
 }
 

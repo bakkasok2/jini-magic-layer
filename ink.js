@@ -210,9 +210,157 @@ function guardSurface(src,out,rows,W,H,audit){
   if(after>=cap)audit.unresolved++
  }
 }
+// Narrow bright plaques surrounded by a darker surface: restrict donors to the face.
+function plaqueJobs(src,W,H,rows){
+ const jobs=new Map(),lum=i=>(77*src[i*4]+150*src[i*4+1]+29*src[i*4+2])>>8;
+ for(const a of rows){
+  if(!a.prob||a.angle||a.protectedCell||a.h>H*.07||a.w>W*.25||a.w<2*a.h||a.h<14)continue;
+  let x=floor(a.x),y=floor(a.y),r=ceil(a.x+a.w),b=ceil(a.y+a.h),pad=round(a.h*.23);
+  if(y<pad||b+pad>=H||x<0||r>W)continue;
+  const inside=[],outside=[];
+  for(let i=x;i<r;i+=2){
+   outside.push(lum((y-pad)*W+i),lum((b+pad)*W+i));
+   for(let j=y;j<b;j+=2)inside.push(lum(j*W+i))
+  }
+  inside.sort((a,b)=>a-b);outside.sort((a,b)=>a-b);
+  const ref=inside[floor(inside.length*.64)];
+  if(ref<130||inside[floor(inside.length*.12)]>ref-65||outside[floor(outside.length*.32)]>ref-55)continue;
+  const inset=max(2,round(a.h*.1)),top=y+inset,bot=b-inset;
+  // Follow the plaque to include clipped trailing glyphs, stopping at its end cap.
+  const face=i=>lum(top*W+i)>ref-77&&lum((bot-1)*W+i)>ref-77;
+  let end=r;
+  for(let u=r;u<min(W,r+a.h*1.25);u++){
+   if(u-end>4)break;
+   if(face(u))end=u
+  }
+  if(end-r>a.h*.55)r=end-round(a.h*.22);
+  const step=max(3,round(a.h*.18)),grid=[];
+  for(let i=x;i<=r+step;i+=step){
+   const pts=[];
+   for(let j=top;j<bot;j++)for(let u=max(x,i-2*step);u<min(r,i+2*step);u++){
+    const k=j*W+u;
+    if(lum(k)>ref-38&&lum(k)<ref+49)pts.push(k)
+   }
+   if(!pts.length){if(!grid.length)break;grid.push(grid[grid.length-1]);continue}
+   grid.push([0,1,2].map(c=>pts.reduce((s,k)=>s+src[4*k+c],0)/pts.length))
+  }
+  if(grid.length>ceil((r-x)/step))jobs.set(a,{x,r,top,bot,grid,step})
+ }
+ return jobs
+}
+function restorePlaques(jobs,out,W,audit){
+ for(const {x,r,top,bot,grid,step} of jobs.values()){
+  for(let i=x;i<r;i++){
+   const u=(i-x)/step,k=floor(u),f=u-k;
+   for(let j=top;j<bot;j++)for(let c=0;c<3;c++){
+    out[4*(j*W+i)+c]=grid[k][c]*(1-f)+grid[k+1][c]*f
+   }
+  }
+  audit.plaques=(audit.plaques||0)+1
+ }
+}
+// Connect adjacent light-on-dark lines. Estimate the unlettered surface
+// from original pixels only, keeping continuous rules outside the fill.
+function darkBands(src,W,H,rows){
+ const lum=i=>(77*src[4*i]+150*src[4*i+1]+29*src[4*i+2])>>8;
+ const nodes=[];
+ for(const a of rows){
+  if(!a.prob||a.angle||a.digit||a.manual||a.protectedCell||a.w<3*a.h||a.h<14||a.h>H*.19)continue;
+  const l=max(0,floor(a.x)),r=min(W,ceil(a.x+a.w)),t=max(0,floor(a.y)),b=min(H,ceil(a.y+a.h));
+  const v=[];
+  for(let j=t;j<b;j+=2)for(let i=l;i<r;i+=2)v.push(lum(j*W+i));
+  v.sort((a,b)=>a-b);
+  const q=p=>v[floor(p*v.length)];
+  if(!v.length||q(.55)>93||q(.94)-q(.4)<70||q(.4)-q(.1)>45)continue;
+  nodes.push({a,l,r,t,b,base:q(.4)})
+ }
+ const groups=[];
+ const pending=new Set(nodes);
+ for(const seed of pending){
+  const g=[seed];pending.delete(seed);
+  for(const u of g)for(const v of pending){
+   if(abs(u.base-v.base)<32&&min(u.r,v.r)-max(u.l,v.l)>.5*min(u.a.w,v.a.w)&&max(u.t,v.t)-min(u.b,v.b)<min(u.a.h,v.a.h)*.23){
+    pending.delete(v);g.push(v)
+   }
+  }
+  groups.push(g)
+ }
+ const jobs=new Map();
+ for(const g of groups){
+  const T=min(...g.map(v=>v.t)),B=max(...g.map(v=>v.b));
+  for(const {a,l,r,t,b,base} of g){
+   const pad=max(3,round(a.h*.14)),L=max(0,l-pad),R=min(W,r+pad);
+   let top=max(0,t-pad),bot=min(H,b+pad);
+   const rule=j=>{
+    let run=0;
+    for(let i=l;i<r;i++){
+     if(lum(j*W+i)>base+39){if(++run>max(22,min(a.w*.19,a.h*1.45)))return true}
+     else run=0
+    }
+    return false
+   };
+   if(t===T)for(let j=t+floor(a.h*.09);j>=top;j--)if(rule(j)){top=j+1;break}
+   if(b===B)for(let j=b-1-floor(a.h*.09);j<bot;j++)if(rule(j)){bot=j;break}
+   const step=max(5,round(a.h*.33)),cols=ceil((R-L)/step)+1,ny=ceil((bot-top)/step)+1;
+   const grid=[];
+   for(let v=0;v<ny;v++)for(let u=0;u<cols;u++){
+    const x=L+u*step,y=top+v*step,pts=[];
+    for(let j=max(0,y-2*step);j<min(H,y+2*step);j+=2)
+     for(let i=max(0,x-2*step);i<min(W,x+2*step);i+=2){
+      const k=j*W+i,z=lum(k);
+      if(z<=base+28&&z>=base-26)pts.push(k)
+     }
+    if(pts.length<step*step*.42){grid.push(null);continue}
+    pts.sort((a,b)=>lum(a)-lum(b));
+    const rgb=[0,0,0],lo=floor(pts.length*.70),hi=ceil(pts.length*.87);
+    for(let p=lo;p<hi;p++)for(let c=0;c<3;c++)rgb[c]+=src[4*pts[p]+c];
+    grid.push(rgb.map(z=>z/(hi-lo)))
+   }
+   if(grid.some(z=>!z))continue;
+   // Smooth the sampled field, excluding isolated shadow troughs.
+   const prior=grid.slice();
+   for(let k=0;k<grid.length;k++){
+    const near=[prior[k],prior[k-cols],prior[k+cols],k%cols?prior[k-1]:null,(k+1)%cols?prior[k+1]:null].filter(Boolean);
+    grid[k]=[0,1,2].map(c=>near.reduce((s,v)=>s+v[c],0)/near.length)
+   }
+   jobs.set(a,{L,R,top,bot,step,cols,grid,pad,base,l,r,t,b})
+  }
+ }
+ return jobs
+}
+function restoreBands(src,out,jobs,W,audit){
+ for(const {L,R,top,bot,step,cols,grid,pad,base,l,r,t,b} of jobs.values()){
+  let bad=0,remain=0;
+  for(let y=top;y<bot;y++)for(let x=L;x<R;x++){
+   const fx=(x-L)/step,fy=(y-top)/step,k=floor(fy)*cols+floor(fx),u=fx%1,v=fy%1;
+   const p=4*(y*W+x),z=(77*src[p]+150*src[p+1]+29*src[p+2])>>8;
+   const edge=min(x-L,R-1-x,y-top,bot-1-y);
+   const mix=min(1,edge/pad);
+   if(!mix||((x<l||x>=r||y<t||y>=b)&&z>base+40))continue;
+   const noise=((Math.imul(p,1597334677)>>>20)/4096-.5)*1.8;
+   for(let c=0;c<3;c++){
+    const ref=(1-v)*((1-u)*grid[k][c]+u*grid[k+1][c])+v*((1-u)*grid[k+cols][c]+u*grid[k+cols+1][c]);
+    out[p+c]+=mix*(ref+noise-out[p+c]);
+   }
+   // Validate luminance against the source background distribution.
+   const brightness=()=> (77*out[p]+150*out[p+1]+29*out[p+2])>>8;
+   if(mix>=.8&&abs(brightness()-base)>32){
+    bad++;
+    for(let c=0;c<3;c++)out[p+c]=grid[k][c];
+    if(abs(brightness()-base)>32)remain++
+   }
+  }
+  audit.checked++;audit.bands=(audit.bands||0)+1;
+  if(bad)audit.repaired++;
+  audit.before+=bad;audit.after+=remain;
+  if(remain)audit.unresolved++
+ }
+}
 function erase(c,rows,special=[],audit={checked:0,repaired:0,before:0,after:0,unresolved:0}){const flats=[];
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
+ const bands=darkBands(d,w,h,rows),plaques=plaqueJobs(d,w,h,rows);
  for(const a of rows){
+  if(bands.has(a)||plaques.has(a))continue;
   let pad=a.protectedCell?0:max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
   if(x>=r||y>=b)continue;
   const samples=[];
@@ -272,7 +420,9 @@ function erase(c,rows,special=[],audit={checked:0,repaired:0,before:0,after:0,un
    }
   }
  }
- guardSurface(original,result,rows,w,h,audit);return PixelOps.canvas(w,h,result)
+ guardSurface(original,result,rows.filter(a=>!bands.has(a)&&!plaques.has(a)),w,h,audit);
+ restoreBands(original,result,bands,w,audit);
+ restorePlaques(plaques,result,w,audit);return PixelOps.canvas(w,h,result)
 }
 async function recover(c,rows,exclude,status){
  const all=plan(c),used=[],pending=[],add=[],g=c.getContext('2d'),w=c.width,h=c.height;

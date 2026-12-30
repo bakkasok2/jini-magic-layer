@@ -146,6 +146,8 @@ async function process(s,c,cells,status,summary,tiltedLayers){
 
  const residue=JiniInk.plan(bg).filter(a=>a.strokes>=4&&a.w>2.2*a.h);
  s.layers[0].canvas=bg;s.layers.push(...layers);
+ if(audit.plaques)s.warnings.push('밝은 명판 '+audit.plaques+'곳 · 작은 글자와 한자 대조 필요');
+ if(audit.bands)s.trace.push('어두운 배경 복원 '+audit.bands+'줄');
  s.trace.push('배경색 검사 '+audit.checked+'줄 · 재복원 '+audit.repaired+'줄 · 이상 픽셀 '+audit.before+' → '+audit.after);
  if(audit.unresolved)s.warnings.push('배경색 불일치 '+audit.unresolved+'곳 · 배경만 보기에서 확인');
  s.plan={cells,reads,pending,residue,more,audit};s.ocr=true;

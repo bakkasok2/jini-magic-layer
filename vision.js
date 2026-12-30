@@ -122,7 +122,9 @@ async function process(s,c,cells,status,summary,tiltedLayers){
    return {...b,x,y,w:min(cell.x+cell.w-3,b.x+b.w)-x,h:min(cell.y+cell.h-3,b.y+b.h)-y,protectedCell:true}
   }).filter(b=>b.w>0&&b.h>0))
  }
- let bg=JiniInk.erase(c,erase,[arc]);
+ const audit={checked:0,repaired:0,before:0,after:0,unresolved:0};
+ status('글줄 연결 · 배경색 검사 및 재복원');
+ let bg=JiniInk.erase(c,erase,[arc],audit);
  // Search the restored slide once more at a different resolution. Only erase
  // a new region when a matching editable text box has been made.
  status('복원 배경에서 남은 글자 재검사');
@@ -139,12 +141,14 @@ async function process(s,c,cells,status,summary,tiltedLayers){
    layer.needsReview=true;layer.confidence=b.confidence;
    extra.push(b);layers.push(layer)
   }
-  if(extra.length){bg=JiniInk.erase(bg,extra);more=extra.length}
+  if(extra.length){bg=JiniInk.erase(bg,extra,[],audit);more=extra.length}
  }catch{ s.warnings.push('배경 재검사 실패 · 배경만 보기에서 확인') }
 
  const residue=JiniInk.plan(bg).filter(a=>a.strokes>=4&&a.w>2.2*a.h);
  s.layers[0].canvas=bg;s.layers.push(...layers);
- s.plan={cells,reads,pending,residue,more};s.ocr=true;
+ s.trace.push('배경색 검사 '+audit.checked+'줄 · 재복원 '+audit.repaired+'줄 · 이상 픽셀 '+audit.before+' → '+audit.after);
+ if(audit.unresolved)s.warnings.push('배경색 불일치 '+audit.unresolved+'곳 · 배경만 보기에서 확인');
+ s.plan={cells,reads,pending,residue,more,audit};s.ocr=true;
  s.trace.push('배경 추가 인식 '+more+'개','한국어 AI 글줄 '+rows.length+'개','교차 확인 '+comparisons+'개','잔여 후보 '+residue.length+'곳');
  if(pending.length||residue.length)s.warnings.push('인식 영역에서 누락·잔여 후보 확인');
  if(rows.some(b=>b.disputed))s.warnings.push('판독이 다른 문구 확인');

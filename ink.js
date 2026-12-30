@@ -129,7 +129,88 @@ function texture(src,out,mask,w,h){
  }
  return out
 }
-function erase(c,rows,special=[]){const flats=[];
+// Graph: adjacent OCR lines -> surface estimate -> inspect -> local refit -> verify.
+// All estimates use the untouched source. Never feed a repaired row to its neighbour.
+function guardSurface(src,out,rows,W,H,audit){
+ const lum=(p,i)=>(77*p[4*i]+150*p[4*i+1]+29*p[4*i+2])>>8;
+ const eligible=rows.filter(a=>a.prob&&!a.angle&&!a.digit&&!a.protectedCell&&a.h>=12&&a.w>2*a.h);
+ const neighbours=new Map(eligible.map(a=>[a,[]]));
+ for(const a of eligible)for(const b of eligible){
+  if(a===b)continue;
+  const gap=max(a.y,b.y)-min(a.y+a.h,b.y+b.h);
+  if(gap<min(a.h,b.h)*.22&&min(a.x+a.w,b.x+b.w)-max(a.x,b.x)>.45*min(a.w,b.w)){
+   neighbours.get(a).push(b)
+  }
+ }
+ const jobs=[];
+ for(const a of eligible){
+  const x=max(0,floor(a.x)),y=max(0,floor(a.y)),r=min(W,ceil(a.x+a.w)),b=min(H,ceil(a.y+a.h));
+  if(r<=x||b<=y)continue;
+  const values=[],base=[];
+  for(let j=y;j<b;j+=2)for(let i=x;i<r;i+=2){values.push(lum(src,j*W+i));base.push(lum(out,j*W+i))}
+  values.sort((a,b)=>a-b);
+  base.sort((a,b)=>a-b);const q=f=>values[floor(values.length*f)],light=base[floor(base.length*.5)]>128;
+  const paper=base[floor(base.length*(light?.65:.35))],ink=light?q(.08):q(.92);
+  const spread=light?q(.90)-q(.65):q(.35)-q(.10);
+  if(abs(paper-ink)<85||spread>63)continue;
+  const dir=light?1:-1,limit=min(120,max(72,spread*2.6));
+  const bad=p=>dir*(paper-p)>limit;
+  const inspect=()=>{
+   let n=0;
+   for(let j=y+2;j<b-2;j++)for(let i=x+2;i<r-2;i++)if(bad(lum(out,j*W+i)))n++;
+   return n
+  };
+  const before=inspect(),cap=max(12,a.w*a.h*.006);
+  audit.checked++;
+  if(before<cap&&!(neighbours.get(a).length&&a.h>H*.062&&before>5))continue;
+  jobs.push({a,x,y,r,b,dir,paper,limit,inspect,before,cap})
+ }
+ for(const {a,x,y,r,b,dir,paper,limit,inspect,before,cap} of jobs){
+  const pad=min(7,round(a.h*.1)),L=max(0,x-pad),R=min(W,r+pad),T=max(0,y-pad),B=min(H,b+pad);
+  const stride=max(5,round(a.h*.14)),cols=ceil((R-L)/stride)+1,lines=ceil((B-T)/stride)+1;
+  const grid=[];
+  // Robust local surface, sampled through the gaps between strokes.
+  for(let v=0;v<lines;v++)for(let u=0;u<cols;u++){
+   const cx=L+u*stride,cy=T+v*stride;
+   const pixels=[];
+   for(let j=max(0,cy-2*stride);j<min(H,cy+2*stride);j+=2)
+    for(let i=max(0,cx-2*stride);i<min(W,cx+2*stride);i+=2){
+     const k=j*W+i,z=lum(src,k);
+     if(abs(z-paper)<limit&&dir*(paper-z)<limit*.9)pixels.push(k)
+    }
+   pixels.sort((i,j)=>dir*(lum(src,i)-lum(src,j)));
+   const mid=floor(pixels.length*.78),d=max(1,round(pixels.length*.19)),rgb=[0,0,0];
+   let n=0;
+   for(let m=max(0,mid-d);m<min(pixels.length,mid+d);m++){
+    for(let c=0;c<3;c++)rgb[c]+=src[pixels[m]*4+c];
+    n++
+   }
+   grid.push(n?rgb.map(z=>z/n):null)
+  }
+  if(grid.filter(Boolean).length<grid.length*.65){audit.unresolved++;continue}
+  for(let pass=0;pass<cols+lines&&grid.includes(null);pass++){
+   for(let k=0;k<grid.length;k++)if(!grid[k]){
+    const near=[grid[k-cols],grid[k+cols],k%cols?grid[k-1]:null,(k+1)%cols?grid[k+1]:null].filter(Boolean);
+    if(near.length)grid[k]=[0,1,2].map(c=>near.reduce((s,g)=>s+g[c],0)/near.length)
+   }
+  }
+  for(let j=T;j<B;j++)for(let i=L;i<R;i++){
+   const X=(i-L)/stride,Y=(j-T)/stride,k=floor(Y)*cols+floor(X),fx=X%1,fy=Y%1,p=j*W+i;
+   const edge=min(i-L,R-1-i,j-T,B-1-j),mix=min(1,edge/max(1,pad));
+   const blend=min(1,max(0,(dir*(paper-lum(out,p))-limit*.78)/(limit*.21)));const noise=(((Math.imul(p,1597334677)>>>16)&255)/255-.5)*4;
+   for(let c=0;c<3;c++){
+    const top=grid[k][c]*(1-fx)+grid[k+1][c]*fx,bot=grid[k+cols][c]*(1-fx)+grid[k+cols+1][c]*fx;
+    const target=top*(1-fy)+bot*fy+noise;
+    out[4*p+c]+=mix*blend*(target-out[4*p+c])
+   }
+  }
+  audit.repaired++;
+  const after=inspect();
+  audit.before+=before;audit.after+=after;
+  if(after>=cap)audit.unresolved++
+ }
+}
+function erase(c,rows,special=[],audit={checked:0,repaired:0,before:0,after:0,unresolved:0}){const flats=[];
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
  for(const a of rows){
   let pad=a.protectedCell?0:max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
@@ -142,11 +223,21 @@ function erase(c,rows,special=[]){const flats=[];
   // Fill tight text rows including shadows on low-variation surfaces.
   const range=samples[floor(samples.length*.85)]-samples[floor(samples.length*.15)];
   // On light and textured surfaces mask ink, not the enclosing paragraph.
-  if(a.prob&&!a.angle&&!a.protectedCell&&base>175&&range<26&&a.w>3*a.h)flats.push({x,y,r,b}); const tight=a.prob&&!a.angle&&!a.manual&&base>=100;
+  if(a.prob&&!a.angle&&!a.protectedCell&&base>175&&range<26&&a.w>3*a.h)flats.push({x,y,r,b}); const linked=a.prob&&!a.angle&&!a.protectedCell&&a.h>h*.045&&rows.some(z=>z!==a&&intersect(a,z)>0);
+  const tones=[];
+  if(linked)for(let j=y;j<b;j+=3)for(let i=x;i<r;i+=3)tones.push(lum(j*w+i));
+  tones.sort((a,b)=>a-b);
+  const high=tones[floor(tones.length*.75)],low=tones[floor(tones.length*.15)];
+  const linePaper=linked&&high-low>95&&high>155&&base>120?high:0;
+  const tight=a.prob&&!a.angle&&!a.manual&&base>=100;
   let dense=a.digit||a.verified||a.ink||a.manual||(a.confidence>=55&&range<46&&a.w>a.h&&a.h<h*.18);
   for(let j=y;j<b;j++)for(let i=x;i<r;i++){
    const k=j*w+i;
    const inner=i>=a.x-1&&i<=a.x+a.w&&j>=a.y-1&&j<=a.y+a.h;
+   if(linePaper&&inner){
+    if(lum(k)<linePaper-35)mask[k]=1;
+    continue
+   }
    if(tight&&!a.digit){
     const v=lum(k);
     const top=lum(y*w+i),bottom=lum((b-1)*w+i),fraction=(j-y)/max(1,b-y-1);
@@ -181,7 +272,7 @@ function erase(c,rows,special=[]){const flats=[];
    }
   }
  }
- return PixelOps.canvas(w,h,result)
+ guardSurface(original,result,rows,w,h,audit);return PixelOps.canvas(w,h,result)
 }
 async function recover(c,rows,exclude,status){
  const all=plan(c),used=[],pending=[],add=[],g=c.getContext('2d'),w=c.width,h=c.height;

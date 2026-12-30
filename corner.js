@@ -36,6 +36,24 @@ function find(c,known=false){
 }
 function restore(c,match){
  const {x,y,k}=match,w=c.width,h=c.height;
+ // Only span the measured mark. Avoid cloning decorative rules above it.
+ const end=y+round(10*k),leftEdge=max(0,x-round(2*k)),span=min(w-leftEdge,round(100*k));
+ if(end<h-2&&y>0&&end>y&&x+round(95*k)<=w){
+  const out=Engine.make(w,h),ctx=out.getContext('2d');
+  ctx.drawImage(c,0,0);
+  const patch=ctx.getImageData(leftEdge,y-1,span,min(h-y+1,2*(end-y)+1));
+  const pix=patch.data,stride=span*4,rows=end-y;
+  for(let i=0;i<stride;i++){
+   if(i%4===3)continue;
+   for(let j=1;j<=rows;j++){
+    const t=j/(rows+1),b=rows+1+(rows-j)%(patch.height-rows-1);
+    const grain=b+1<patch.height?(pix[b*stride+i]-pix[(b+1)*stride+i])*.42:0;
+    pix[j*stride+i]=pix[i]*(1-t)+pix[(rows+1)*stride+i]*t+min(6,max(-6,grain))
+   }
+  }
+  ctx.putImageData(patch,leftEdge,y-1,0,1,span,rows);
+  return out
+ }
  const pad=max(3,round(k*4)),left=max(0,x-pad),right=min(w,x+round(96*k)+pad),top=y-pad,bottom=min(h,y+round(10*k)+pad);
  const W=right-left,H=bottom-top,up=min(top,3*H);
  const data=c.getContext('2d').getImageData(left,top-up,W,h-top+up),p=data.data;

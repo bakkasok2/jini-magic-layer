@@ -73,6 +73,36 @@ function plan(c,strict=false){
 }
 
 // 인식된 각 줄에 대해 배경색과 글자색 분리. 모든 줄의 획을 한 번에 복원한다.
+function diffuse(p,m,W,H){
+ const N=W*H;
+ if(W<4||H<4||N>4500000)return PixelOps.heal(p,m,W,H);
+ // Keep boundary pixels available for interpolation. Never wrap a row.
+ m.fill(0,0,W);m.fill(0,N-W);
+ for(let i=0;i<N;i+=W)m[i]=m[i+W-1]=0;
+ // Extrapolate the surrounding colours inwards, then relax seams.
+ let queue=new Int32Array(N),n=0;
+ const adj=[-1,1,-W,W],q=new Float32Array(p);
+ for(let i=W+1;i<N-W-1;i++)if(m[i]&&(!m[i-1]||!m[i+1]||!m[i-W]||!m[i+W])){queue[n++]=i;m[i]=2}
+ for(let j=0;j<n;j++){
+  let i=queue[j],a=0,b=0,c=0,k=0;
+  for(let d of adj){
+   let v=i+d;
+   if(!m[v]||m[v]===3){k++;a+=q[v*4];b+=q[v*4+1];c+=q[v*4+2]}
+   else if(m[v]===1){queue[n++]=v;m[v]=2}
+  }
+  m[i]=3;
+  if(k){q[i*4]=a/k;q[i*4+1]=b/k;q[i*4+2]=c/k}
+ }
+ for(let step=0;step<32;step++)for(let j=0;j<n;j++){
+  let i=queue[step%2?n-1-j:j]*4;
+  for(let a=i;a<i+3;a++)q[a]+=.42*(q[a-4]+q[a+4]+q[a-W*4]+q[a+W*4]-4*q[a])
+ }
+ for(let j=0;j<n;j++){
+  let i=queue[j]*4,r=0;
+  for(let a=i;a<i+3;a++)p[a]=q[a]+r;
+ }
+ return p
+}
 function erase(c,rows,special=[]){
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
  for(const a of rows){
@@ -83,7 +113,9 @@ function erase(c,rows,special=[]){
   for(let i=x;i<r;i++)samples.push(lum(y*w+i),lum((b-1)*w+i));
   samples.sort((a,b)=>a-b);
   const base=samples[floor(samples.length/2)];
-  let dense=a.verified||a.ink;
+  // Fill tight text rows including shadows on low-variation surfaces.
+  const range=samples[floor(samples.length*.85)]-samples[floor(samples.length*.15)];
+  let dense=a.verified||a.ink||a.manual||(a.confidence>=55&&range<46&&a.w>a.h&&a.h<h*.18);
   for(let j=y;j<b;j++)for(let i=x;i<r;i++){
    const k=j*w+i;
    const inner=i>=a.x-1&&i<=a.x+a.w&&j>=a.y-1&&j<=a.y+a.h;
@@ -91,8 +123,8 @@ function erase(c,rows,special=[]){
   }
  }
  for(const item of special)for(const i of item.dots)mask[i]=1;
- const grow=PixelOps.expand(mask,w,h,1);
- const result=PixelOps.heal(d,grow,w,h);
+ const grow=PixelOps.expand(mask,w,h,Math.max(1,Math.min(3,Math.round(w/720))));
+ const result=diffuse(d,grow,w,h);
  return PixelOps.canvas(w,h,result)
 }
 async function recover(c,rows,exclude,status){

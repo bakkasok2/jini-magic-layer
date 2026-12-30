@@ -19,10 +19,10 @@ function textLayer(t){
   for(let r of runs){font(r,sz);let m=g.measureText(r.text);width+=m.width;top=max(top,m.actualBoundingBoxAscent);bot=max(bot,m.actualBoundingBoxDescent)}
   return {width,top,bot}
  }
- let size=t.size||h*.90,ms=metrics(size);
- size*=min(1,w/max(1,ms.width)*1.055,h/max(1,ms.top+ms.bot));
+ let size=Math.min(t.size||h*.90,h*1.015),ms=metrics(size);
+ size*=min(1,w/max(1,ms.width)*1.035,h/max(1,ms.top+ms.bot));
  ms=metrics(size);
- let spacing=t.spacing??max(-.065*size,min(.1*size,(w-ms.width)/max(1,Array.from(text).length-1)));
+ let spacing=t.spacing??max(-.048*size,min(.1*size,(w-ms.width)/max(1,Array.from(text).length-1)));
  let left=(w-ms.width-spacing*(Array.from(text).length-1))/2,base=(h+ms.top-ms.bot)/2;
  for(let r of runs){font(r,size);g.fillStyle=r.color||color;for(let ch of r.text){g.fillText(ch,left,base);left+=g.measureText(ch).width+spacing}}
  return {...block(x,y,w,h,text.slice(0,50),'text',c),text,format:{size,weight,color,family,runs,spacing,baseW:w,baseH:h,align:'center'}}

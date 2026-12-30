@@ -153,7 +153,7 @@ async function readFlat(s,{status,ocr,summary,mixed}){
  const baseRows=rows.filter(outside).filter(r=>!cards.some(b=>b.inside(r.x+r.w/2,r.y+r.h/2))).filter(b=>b.text?.trim()&&b.confidence>=32&&b.w>2&&b.h>3&&b.x>=0&&b.y>=0&&b.x<s.w&&b.y<s.h);
  const arc=await JiniArc.read(c,status).catch(()=>({boxes:[],areas:[],dots:[]}));
  const inArc=b=>arc.areas.some(a=>JiniInk.intersect(a,b)>.22*Math.min(a.w*a.h,b.w*b.h));
- const revised=cells.length?{rows:baseRows.filter(b=>!inArc(b)),more:0,pending:[]}:await JiniInk.recover(c,baseRows.filter(b=>!inArc(b)),[...cells,...arc.areas,...cards.flatMap(a=>a.boxes)],status);
+ const revised=await JiniInk.recover(c,baseRows.filter(b=>!inArc(b)),[...cells,...arc.areas,...cards.flatMap(a=>a.boxes)],status);
  const selected=revised.rows;
  s.plan.more+=revised.more;s.plan.pending.push(...revised.pending);
  s.trace.push('글줄 대조','곡선 글자 '+arc.boxes.length+'개');
@@ -169,10 +169,10 @@ async function readFlat(s,{status,ocr,summary,mixed}){
  }
  const remaining=()=>JiniInk.plan(s.layers[0].canvas).filter(a=>a.strokes>=4&&a.w>a.h*2.2);
  // 다시 읽은 줄도 글상자를 만든 경우에만 지운다.
- if(!cells.length&&remaining().length){
+ if(remaining().some(a=>outside(a))){
   const clean=s.layers[0].canvas;
   const retryRows=await JiniInk.recover(clean,[],[...cells,...s.layers.slice(1)],status);
-  const fresh=retryRows.rows.filter(r=>r.confidence>=74&&r.strokes>=4);
+  const fresh=retryRows.rows.filter(r=>outside(r)&&r.confidence>=74&&r.strokes>=4&&!s.layers.slice(1).some(b=>JiniInk.intersect(b,r)>.3*Math.min(b.w*b.h,r.w*r.h)));
   if(fresh.length){
    const extraBoxes=fresh.map(r=>({...Precise.textLayer({...Precise.style(src,s.w,s.h,r),...r}),confidence:r.confidence,needsReview:true}));
    s.layers[0].canvas=erase(clean,fresh);
@@ -180,6 +180,7 @@ async function readFlat(s,{status,ocr,summary,mixed}){
   }
  }
  s.plan.residue=remaining();
+ if(s.plan.residue.length||s.plan.pending.length)s.warnings.push('미인식 후보 확인 · 인식 영역에서 위치 확인 후 영역 인식으로 교정');
  s.trace.push('잔여 후보 '+s.plan.residue.length+'곳');
  s.ocr=true;s.method=summary(s)+(cells.length?" · 표 "+cells.length+"칸":"")
 }

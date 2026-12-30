@@ -188,13 +188,15 @@ async function readArea(l,partial){
  if(w<4||h<4)throw Error('영역을 조금 더 크게 잡아주세요.');
  let scale=Math.min(3,1900/w,1100/h),c=make(Math.round(w*scale)+36,Math.round(h*scale)+36),g=c.getContext('2d');
  g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
- const src=partial?make(s.w,s.h):s.original;
- if(partial)src.getContext('2d').drawImage(l.canvas,l.x,l.y,l.w,l.h);
+ // Re-read background selections from the original even after an incomplete mask.
+ const fromLayer=partial&&l.type!=='background';
+ const src=fromLayer?make(s.w,s.h):s.original;
+ if(fromLayer)src.getContext('2d').drawImage(l.canvas,l.x,l.y,l.w,l.h);
  g.drawImage(src,x,y,w,h,18,18,c.width-36,c.height-36);
  let rows;
  try{rows=await JiniOCR.recognize(c,m=>progress(m),true)}catch{rows=[]}finally{await JiniOCR.stop()}
  const ink=Precise.style(src.getContext('2d').getImageData(0,0,s.w,s.h).data,s.w,s.h,{x:Math.max(0,Math.floor(x)),y:Math.max(0,Math.floor(y)),w:Math.ceil(w),h:Math.ceil(h),text:'글'});
- modal('글자 확인','<p>인식한 내용을 확인하거나 직접 입력하세요. 적용하면 한 글상자로 묶입니다.</p><textarea rows="5" id="readTxt" style="width:100%"></textarea>',[['취소',()=>{}],['글상자 적용',()=>{
+ modal('글자 확인','<p>원문과 대조해 수정하세요. 줄바꿈을 유지한 채 한 글상자로 묶습니다.</p><textarea rows="5" id="readTxt" style="width:100%"></textarea>',[['취소',()=>{}],['글상자 적용',()=>{
   const text=$('readTxt').value.trim();if(!text)return msg('글자가 없어 기존 내용을 유지합니다.');
   const lines=text.split('\n'),lh=h/lines.length,parts=lines.map((str,j)=>Precise.textLayer({text:str,x,y:y+j*lh,w,h:lh,size:lh*.92,color:ink.color,weight:ink.weight}));
   let out=make(Math.ceil(w*2),Math.ceil(h*2)),q=out.getContext('2d');
@@ -204,7 +206,7 @@ async function readArea(l,partial){
   if(!partial)s.layers[target]={...u,cell:l.cell};
   else{
    let a=l.canvas.width/l.w,b=l.canvas.height/l.h;
-   l.canvas=Precise.cleanBase(l.canvas,[],[{x:(x-l.x)*a,y:(y-l.y)*b,w:w*a,h:h*b,pad:0}]).canvas;
+   l.canvas=JiniInk.erase(l.canvas,[{x:(x-l.x)*a,y:(y-l.y)*b,w:w*a,h:h*b,manual:true}]);
    s.layers=s.layers.filter(v=>v.type!=='text'||v.x+v.w/2<x||v.x+v.w/2>x+w||v.y+v.h/2<y||v.y+v.h/2>y+h);if(s.plan){
     const inside=b=>b.x+b.w/2>=x&&b.x+b.w/2<=x+w&&b.y+b.h/2>=y&&b.y+b.h/2<=y+h;
     s.plan={...s.plan,pending:(s.plan.pending||[]).filter(b=>!inside(b)),residue:(s.plan.residue||[]).filter(b=>!inside(b))};
@@ -214,7 +216,7 @@ async function readArea(l,partial){
   }
   tool=null;points=[];view='result';refresh()
  }]]);
- $('readTxt').value=rows.map(r=>r.text).join('\n');$('readTxt').focus()
+ $('readTxt').value=(rows.map(r=>r.text).join('\n')||(!partial?l.text:''));$('readTxt').focus()
 }
 function edit(l){
  modal('글자 바꾸기','<textarea id="txt" rows="3" placeholder="새 문구를 입력하세요"></textarea><select id="face"><option value="JiniSans">본고딕</option><option value="JiniSerif">본명조</option></select><p>색상 <input type="color" id="col" value="#202039">　굵기 <input type="range" min="300" max="900" value="650" id="bold"></p>PowerPoint 글상자로 저장합니다. ',[['취소',()=>{}],['교체',()=>{

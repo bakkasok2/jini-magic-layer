@@ -59,3 +59,15 @@
 #auditList strong{display:block;color:#5534ca;font-size:13px}
 #viewStat{overflow-wrap:anywhere;white-space:normal}
 @media(max-width:520px){#modal{padding:16px}#opts{flex-wrap:wrap}#auditList{max-height:36dvh!important}}
+
+#save.save-ready{box-shadow:0 0 0 3px #7146ff38,0 4px 12px #5833cd38}
+@media (prefers-reduced-motion:no-preference){
+ #save.save-ready{animation:jiniSavePulse 1.4s ease-in-out 3}
+ #save.save-ready svg{animation:jiniDownload 1.4s ease-in-out 3}
+}
+@keyframes jiniSavePulse{
+ 0%,100%{transform:scale(1);box-shadow:0 0 0 3px #7146ff38,0 4px 12px #5833cd38}
+ 38%{transform:scale(1.045);box-shadow:0 0 0 7px #7146ff33,0 5px 18px #5833cd55}
+ 78%{transform:scale(1);box-shadow:0 0 0 11px #7146ff00,0 4px 12px #5833cd38}
+}
+@keyframes jiniDownload{0%,60%,100%{transform:translateY(0)}20%{transform:translateY(-3px)}38%{transform:translateY(3px)}}

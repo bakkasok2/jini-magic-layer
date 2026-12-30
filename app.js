@@ -72,7 +72,7 @@ function load(f,ref){run(async()=>{
   if(guide)guide[i]=null;
  }}finally{await JiniOCR.stop();window.JiniVision?.stop()}
  enter(src,f.name.replace(/\.pptx$/i,''));
- if(!failure&&(src.length>1||src[0].mismatch)&&auditSlides().some(l=>l.warn))reviewSlides(false);if(failure)modal('일부 슬라이드 분리 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
+ if(failure)modal('일부 슬라이드 분리 실패','<p>원본 유지 · '+failed.join(', ')+'장</p><p id="failureInfo"></p><p>이 장 재인식 또는 영역 분리에서 다시 시도하세요.</p>',[['확인',()=>{}]]);
  if(failure)$('failureInfo').textContent=failure;
 })}
 function summary(s){let n=s.layers.filter(l=>l.type==='text'&&l.text).length;return n?'글상자 '+n+'개 · 인식 결과 확인 필요':'글자 미인식 · 이미지 확인 필요'}
@@ -84,6 +84,12 @@ function enter(src,title){
  let b=btn(''+(i+1),()=>select(i),'');b.prepend(thumb);$('slides').append(b);
  }
  view='result';select(0);window.scrollTo(0,0);
+ const save=$('save');
+ save.classList.remove('save-ready');
+ if(!src.some(s=>s.failed)){
+  void save.offsetWidth;
+  save.classList.add('save-ready');
+ }
  if(src.some(s=>s.warnings?.length))msg('확인이 필요한 슬라이드가 있습니다. 전체 검수에서 안내를 확인하세요.');
 }
 function select(i){index=i;zoom=1;pick=-1;tool=null;points=[];drag=null;[...$('slides').children].forEach((b,k)=>b.classList.toggle('active',k===i));refresh()}
@@ -302,13 +308,13 @@ function auditSlides(){
   return {i,txt,images,panels,warn:notes.join(' · ')}
  })
 }
-function reviewSlides(saving){
+function reviewSlides(){
  const list=auditSlides(),bad=list.filter(l=>l.warn);
- if(saving&&!bad.length)return exportPpt();
+ 
  modal('전체 '+list.length+'장 검수','<p>글상자 생성 <b>'+list.filter(l=>l.txt).length+' / '+list.length+'장</b> · 확인 필요 '+bad.length+'장</p><p>글상자 수만으로 누락 여부를 알 수 없습니다. 의심 영역이 있는 장을 선택하면 원본 위에 해당 위치가 표시됩니다.</p><div id="auditList" style="max-height:45vh;overflow:auto"></div>',[['닫기',()=>{}],[bad.length?'현재 상태로 저장':'PPTX 저장',exportPpt]]);
  const area=$('auditList');
  area.before(btn(includeObjects()?'배경·개체 잔여 글자 검사':'배경 잔여 글자 검사',()=>{
-  $('modal').close();run(async()=>{await LayerGraph.inspect(slides,viewPNG,progress);$('busy').close();reviewSlides(false)})
+  $('modal').close();run(async()=>{await LayerGraph.inspect(slides,viewPNG,progress);$('busy').close();reviewSlides()})
  }),btn('현재 장 검수용 PPTX',()=>{
   $('modal').close();run(async()=>{
    const s=S();progress('검수 화면 저장 중');
@@ -328,11 +334,11 @@ function reviewSlides(saving){
   $('auditList').append(button)
  }
 }
-$('review').onclick=()=>reviewSlides(false);
-$('save').onclick=()=>reviewSlides(true);
+$('review').onclick=()=>reviewSlides();
+$('save').onclick=()=>exportPpt();
 const exportPpt=()=>run(async()=>{
  if(slides.some(s=>s.layers.every(l=>l.hidden)))throw Error('레이어가 모두 숨겨진 슬라이드가 있습니다.');
- progress('PPTX 생성 중');await frame();let file=await LayerGraph.write(slides,(n,m)=>progress('PPTX 저장  '+n+' / '+m,n/m));download(file,safe(base)+(includeObjects()?'_매직레이어.pptx':'_텍스트분리.pptx'))
+ progress('PPTX 생성 중');await frame();let file=await LayerGraph.write(slides,(n,m)=>progress('PPTX 저장  '+n+' / '+m,n/m)); $('save').classList.remove('save-ready');download(file,safe(base)+(includeObjects()?'_매직레이어.pptx':'_텍스트분리.pptx'))
 });
 async function zipViews(list,modes,matte){
  const zip=new JSZip();let n=0;

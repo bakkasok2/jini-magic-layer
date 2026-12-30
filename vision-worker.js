@@ -78,6 +78,7 @@ async function read(im,box){
 self.onmessage=async({data:{im,limit}})=>{
  try{
   await start();
+  if(limit===-1){postMessage({rows:[await read(im,{x:0,y:0,w:im.width,h:im.height})]});return}
   const rows=[];
   const boxes=await locate(im,limit);
   for(const box of boxes){

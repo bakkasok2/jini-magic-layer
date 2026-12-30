@@ -173,7 +173,7 @@ function props(){
  let row=el('div','','actions');for(let [name,d] of [['앞으로',1],['뒤로',-1]]){
  let b=btn(name,()=>{remember();let a=S().layers;a.splice(pick,1);pick+=d;a.splice(pick,0,l);refresh()});b.disabled=pick+d>=S().layers.length||pick+d<1;row.append(b)}p.append(row);
  }
- let r=el('div','','actions');if(l.type==='text')r.append(btn('글자 바꾸기',()=>edit(l)),btn('글상자 삭제',()=>{remember();S().layers.splice(pick,1);pick=-1;refresh()}));
+ let r=el('div','','actions');if(l.arcLine)r.append(btn('원형 문구 전체 수정',()=>editArc(l)));if(l.type==='text')r.append(btn('글자 바꾸기',()=>edit(l)),btn('글상자 삭제',()=>{remember();S().layers.splice(pick,1);pick=-1;refresh()}));
  if(!l.hidden&&l.type==='text')r.append(btn('다시 읽기',()=>run(()=>readArea(l,false))));
  if(!l.hidden&&l.type!=='panel'&&!l.text)r.append(btn('영역 OCR',()=>region(l)));
  r.append(btn('PNG 저장',()=>savePNG(l.canvas,safe(l.name)+'.png')));p.append(r)
@@ -218,13 +218,32 @@ async function readArea(l,partial){
  }]]);
  $('readTxt').value=(rows.map(r=>r.text).join('\n')||(!partial?l.text:''));$('readTxt').focus()
 }
+function editArc(l){
+ const s=S(),line=l.arcLine;
+ modal('원형 문구 전체 수정','<p>원문과 대조해 한 줄 전체를 교정하세요. 적용하면 원래 곡선에 맞춰 회전 글상자로 다시 배치합니다.</p><textarea id="arcText" rows="4" style="width:100%"></textarea>',[['취소',()=>{}],['원호에 적용',()=>{
+  const text=$('arcText').value.replace(/[\r\n]+/g,' ').trim();
+  if(!text)return msg('문구를 입력하세요.');
+  const boxes=JiniArc.layout({...line,text,confidence:100}).boxes;
+  if(!boxes.length)return;
+  remember();pick=s.layers.findIndex(a=>a.arcLine===line);
+  s.layers=s.layers.filter(a=>a.arcLine!==line);
+  s.layers.splice(pick,0,...boxes.map(a=>({...a,needsReview:false})));
+  view='result';refresh()
+ }]]);
+ $('arcText').value=line.text;$('arcText').focus()
+}
 function edit(l){
  modal('글자 바꾸기','<textarea id="txt" rows="3" placeholder="새 문구를 입력하세요"></textarea><select id="face"><option value="JiniSans">본고딕</option><option value="JiniSerif">본명조</option></select><p>색상 <input type="color" id="col" value="#202039">　굵기 <input type="range" min="300" max="900" value="650" id="bold"></p>PowerPoint 글상자로 저장합니다. ',[['취소',()=>{}],['교체',()=>{
  const t=$('txt').value.trim();if(!t)return msg('문구를 입력하세요.');
  const angle=l.format?.rotation??l.native?.box?.rotation??0;let c=make(l.w*2,l.h*2),q=c.getContext('2d'),family=$('face').value,weight=+$('bold').value,px=JiniFonts.fit(q,t,l.tiltBox?c.width*l.tiltBox.w/l.tiltBox.ww:c.width,l.tiltBox?c.height*l.tiltBox.h/l.tiltBox.hh:c.height,{family,weight,scale:.97});
  q.font=weight+' '+px+'px '+family;q.textAlign='center';q.textBaseline='middle';q.fillStyle=$('col').value;
  q.translate(c.width/2,c.height/2);q.rotate(angle*Math.PI/180);q.translate(-c.width/2,-c.height/2);let lines=t.split('\n');lines.forEach((line,i)=>q.fillText(line,c.width/2,c.height/2+(i-(lines.length-1)/2)*1.2*px,c.width));
- remember();l.canvas=c;l.name=t.slice(0,36);l.text=t;l.format={rotation:angle,family,weight,color:$('col').value,size:px/2,baseW:l.tiltBox?l.w*l.tiltBox.w/l.tiltBox.ww:l.w,baseH:l.tiltBox?l.h*l.tiltBox.h/l.tiltBox.hh:l.h};delete l.native;l.needsReview=false;refresh()
+ remember();if(l.arcLine){
+  const same=S().layers.filter(a=>a.arcLine===l.arcLine),parts=same.map(a=>a===l?t:a.text);
+  const updated={...l.arcLine,text:parts.join(' ')};
+  same.forEach(a=>a.arcLine=updated)
+ }
+ l.canvas=c;l.name=t.slice(0,36);l.text=t;l.format={rotation:angle,family,weight,color:$('col').value,size:px/2,baseW:l.tiltBox?l.w*l.tiltBox.w/l.tiltBox.ww:l.w,baseH:l.tiltBox?l.h*l.tiltBox.h/l.tiltBox.hh:l.h};delete l.native;l.needsReview=false;refresh()
  }]]);$('txt').value=l.text||'';const nativeRun=l.native?.paragraphs?.flatMap(p=>p.runs).find(r=>r?.text);if(nativeRun){$('col').value=nativeRun.color||'#202039';$('bold').value=nativeRun.weight||500}if(l.format){$('col').value=l.format.color;$('bold').value=l.format.weight;$('face').value=l.format.family}$('txt').focus()
 }
 $('rerun').onclick=()=>modal('현재 장 추가 인식','편집한 글상자는 유지하고 배경에 남은 글자를 다시 찾습니다.',[['취소',()=>{}],['인식',()=>run(async()=>{

@@ -31,7 +31,7 @@ function center(g,w,h){
  return best
 }
 
-async function read(c,status=()=>{},corrections=[]){
+async function read(c,status=()=>{},corrections=[],recognize=null){
  const w=c.width,h=c.height,src=c.getContext('2d').getImageData(0,0,w,h).data,g=new Uint8Array(w*h),out={boxes:[],areas:[],dots:[]};
  for(let i=0;i<g.length;i++)g[i]=src[i*4+1];
  if(h<200||w<h*.8)return out;
@@ -80,7 +80,14 @@ async function read(c,status=()=>{},corrections=[]){
     }
    }
    ctx.putImageData(im,0,0);
-   const given=corrections?.[rowIndex],rows=given?[{text:given,confidence:100}]:await JiniOCR.read(C,7);
+   const given=corrections?.[rowIndex];
+   let rows=given?[{text:given,confidence:100}]:[];
+   if(!given&&recognize){
+    const flat=Engine.make(W*scale+scale*4,(H+2*pad)*scale);
+    flat.getContext('2d').drawImage(C,scale*2-24,-16);
+    rows=await recognize(flat);
+   }
+   if(!rows[0]?.text||rows[0].confidence<65)rows=await JiniOCR.read(C,7);
    const text=rows.map(l=>l.text).join(' ').trim();
 
    const confidence=rows.reduce((a,l)=>a+l.confidence,0)/max(1,rows.length);
@@ -101,6 +108,16 @@ async function read(c,status=()=>{},corrections=[]){
    rowIndex++;
    for(const i of points)out.dots.push(i);
    // 원호를 짧은 접선 구간으로 나눠 파워포인트 기본 회전 글상자로 저장한다.
+   const line={r,H,W,left,o,sign,text,confidence};
+   const result=layout(line);
+   out.areas.push(...result.areas);
+   out.boxes.push(...result.boxes);
+  }
+ }
+ return out
+}
+function layout(line){
+ const {r,H,W,left,o,sign,text,confidence}=line,out={areas:[],boxes:[]};
    const runs=[],limit=text.length<=6?text.length:max(4,round(Math.sqrt(r*H*1.3)*text.length/W));
    let start=0;
    while(start<text.length){
@@ -128,11 +145,9 @@ async function read(c,status=()=>{},corrections=[]){
     ctx.translate(ww,hh);ctx.rotate(rad);ctx.drawImage(l.canvas,-width,-H,2*width,2*H);
     const area={x:x-ww/2,y:y-hh/2,w:ww,h:hh};
     out.areas.push(area);
-    out.boxes.push({...l,...area,canvas,confidence,needsReview:true,tiltBox:{w:width,h:H,ww,hh},format:{...l.format,rotation:rad*180/PI}})
+    out.boxes.push({...l,arcLine:line,...area,canvas,confidence,needsReview:true,tiltBox:{w:width,h:H,ww,hh},format:{...l.format,rotation:rad*180/PI}})
    }
-  }
- }
  return out
 }
-window.JiniArc=Object.freeze({read});
+window.JiniArc=Object.freeze({read,layout});
 })();

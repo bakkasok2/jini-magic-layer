@@ -103,7 +103,33 @@ function diffuse(p,m,W,H){
  }
  return p
 }
-function erase(c,rows,special=[]){
+// Match nearby high-frequency detail without copying text or broad colour bands.
+function texture(src,out,mask,w,h){
+ const n=w*h;
+ const clean=new Uint8Array(n),fine=new Float32Array(n);
+ for(let i=w+1;i<n-w-1;i++){
+  if(mask[i]||mask[i-1]||mask[i+1]||mask[i-w]||mask[i+w])continue;
+  const j=4*i+1,v=src[j],a=src[j-4],b=src[j+4],c=src[j-4*w],d=src[j+4*w];
+  if(max(v,a,b,c,d)-min(v,a,b,c,d)>30)continue;
+  clean[i]=1;fine[i]=v-(a+b+c+d)*.25
+ }
+ const stride=max(8,round(h*.018));
+ for(let i=0;i<n;i++){
+  if(!mask[i])continue;
+  const j=i*4;
+  let cost=48,delta=0;
+  for(let k=1;k<=6;k++)for(const step of [w,-w,1,-1]){
+   let u=i+k*stride*step;
+   if(!clean[u]||abs(u%w-i%w)>stride*6)continue;
+   const a=u*4,err=abs(src[a]-out[j])+abs(src[a+1]-out[j+1])+abs(src[a+2]-out[j+2])+k*3;
+   if(err<cost){delta=fine[u];cost=err}
+  }
+  delta=max(-10,min(10,delta*1.32));
+  for(let k=0;k<3;k++)out[j+k]+=delta
+ }
+ return out
+}
+function erase(c,rows,special=[]){const flats=[];
  const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data,mask=new Uint8Array(w*h);
  for(const a of rows){
   let pad=a.protectedCell?0:max(2,min(5,round(a.h*.14))),x=max(0,floor(a.x)-pad),y=max(0,floor(a.y)-pad),r=min(w,ceil(a.x+a.w)+pad),b=min(h,ceil(a.y+a.h)+pad);
@@ -115,16 +141,46 @@ function erase(c,rows,special=[]){
   const base=samples[floor(samples.length/2)];
   // Fill tight text rows including shadows on low-variation surfaces.
   const range=samples[floor(samples.length*.85)]-samples[floor(samples.length*.15)];
-  let dense=a.verified||a.ink||a.manual||(a.confidence>=55&&range<46&&a.w>a.h&&a.h<h*.18);
+  // On light and textured surfaces mask ink, not the enclosing paragraph.
+  if(a.prob&&!a.angle&&!a.protectedCell&&base>175&&range<26&&a.w>3*a.h)flats.push({x,y,r,b}); const tight=a.prob&&!a.angle&&!a.manual&&base>=100;
+  let dense=a.digit||a.verified||a.ink||a.manual||(a.confidence>=55&&range<46&&a.w>a.h&&a.h<h*.18);
   for(let j=y;j<b;j++)for(let i=x;i<r;i++){
    const k=j*w+i;
    const inner=i>=a.x-1&&i<=a.x+a.w&&j>=a.y-1&&j<=a.y+a.h;
+   if(tight&&!a.digit){
+    const v=lum(k);
+    const top=lum(y*w+i),bottom=lum((b-1)*w+i),fraction=(j-y)/max(1,b-y-1);
+    const local=abs(top-bottom)<70?top+(bottom-top)*fraction:base;
+    if(abs(v-local)>(inner?24:45))mask[k]=1;
+    continue
+   }
    if(dense&&inner||dense&&a.prob&&base<95&&range<32&&!a.protectedCell&&j>=a.y+a.h&&lum(k)<base+12||abs(lum(k)-base)>(inner?16:31))mask[k]=1;
   }
  }
  for(const item of special)for(const i of item.dots)mask[i]=1;
  const grow=PixelOps.expand(mask,w,h,Math.max(1,Math.min(3,Math.round(w/720))));
+ const original=d.slice();
  const result=diffuse(d,grow,w,h);
+ texture(original,result,grow,w,h);
+ // Continue vertical fabric texture through lettering on pale paper.
+ for(const {x,y,r,b} of flats){
+  if(y<5||b+5>=h)continue;
+  for(let i=x;i<r;i++){
+   const top=(y-4)*w+i,bot=(b+3)*w+i;
+   if(grow[top]||grow[bot]||abs(original[4*top+1]-original[4*bot+1])>26)continue;
+   for(let j=y;j<b;j++){
+    const u=j*w+i,t=(j-y+4)/(b-y+7),weight=min(1,(j-y)/4,(b-1-j)/4,(i-x)/5,(r-1-i)/5);
+    const q=j<(y+b)/2?top-(j-y)*w:bot+(b-1-j)*w;
+    if(q<w||q>=w*(h-1)||grow[q])continue;
+    for(let k=0;k<3;k++){
+     const v=4*u+k,l=4*q+k;
+     const grain=original[l]-(original[l-4*w]+original[l+4*w])*.5;
+     const value=original[4*top+k]*(1-t)+original[4*bot+k]*t+max(-6,min(6,grain))*.65;
+     result[v]+=weight*(value-result[v])
+    }
+   }
+  }
+ }
  return PixelOps.canvas(w,h,result)
 }
 async function recover(c,rows,exclude,status){

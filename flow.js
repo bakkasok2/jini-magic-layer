@@ -24,6 +24,7 @@ async function process(target,ref,opts,read){
   s.nativeCells=ref.nativeCells?.map(l=>({...l,x:l.x*rx,y:l.y*ry,w:l.w*rx,h:l.h*ry}));
   s.flat=false;s.trace.push('참고본 대응')
  }
+ if(options.corner)JiniCorner.clean(s);
  const native=!!options.objects&&(paired||s.layers.length>1||!s.flat&&s.layers.some(l=>l.type!=='background'));
  const flat=()=>!native, split=()=>flat()&&!!options.objects;
  let m,bg,cells,parts;

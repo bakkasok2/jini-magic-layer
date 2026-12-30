@@ -67,7 +67,7 @@ function load(f,ref){run(async()=>{
   }
   const snapshot={...s,layers:s.layers.map(l=>({...l}))};
   try{
-   await LayerGraph.process(s,ref,{status,objects:$('objectsMode').checked,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
+   await LayerGraph.process(s,ref,{status,corner:$('corner').checked,objects:$('objectsMode').checked,ocr:$('ocr').checked,mixed:$('mixed').checked,summary});
   }catch(e){src[i]=s=snapshot;failure=e.message||'인식 실패';failed.push(i+1);s.method='분리 실패 · 원본 유지';s.failed=true}
   if(guide)guide[i]=null;
  }}finally{await JiniOCR.stop()}
